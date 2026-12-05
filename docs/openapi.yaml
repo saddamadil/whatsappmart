@@ -1,0 +1,1062 @@
+openapi: 3.1.0
+info:
+  title: WhatsApp Marketing Engine API
+  version: 1.1.0-phase2
+  description: 'Private, single-administrator API. All routes live under `/api/v1`.
+
+
+    **Authentication:** Laravel Sanctum SPA cookie sessions on the same origin as the frontend.
+
+    1. `GET /sanctum/csrf-cookie` sets the `XSRF-TOKEN` cookie.
+
+    2. Send its value in the `X-XSRF-TOKEN` header on every POST, PATCH, PUT or DELETE request.
+
+    3. `POST /api/v1/auth/login` starts the session (httpOnly cookie `wme_session`).
+
+
+    Successful responses use `{"data": ..., "meta"?: ...}`. Errors use `{"message": string, "errors"?: {field: [messages]}}`.
+
+
+    This file covers the endpoints built so far (Phases 1 and 2). Each later phase adds its endpoints here.
+
+    '
+servers:
+- url: /api/v1
+security:
+- sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: wme_session
+  schemas:
+    Error:
+      type: object
+      required:
+      - message
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Admin:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        last_login_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    CapacityRow:
+      type: object
+      properties:
+        whatsapp_account_id:
+          type: integer
+        display_phone:
+          type:
+          - string
+          - 'null'
+        messaging_limit:
+          type:
+          - string
+          - 'null'
+          description: 'Live Meta portfolio tier: 250, 2000, 10000, 100000 or UNLIMITED'
+        used_24h:
+          type: integer
+          description: Unique recipients of template messages in the last rolling 24 hours
+        remaining_24h:
+          type:
+          - integer
+          - 'null'
+          description: Null when unlimited
+        quality_rating:
+          type:
+          - string
+          - 'null'
+    DashboardStats:
+      type: object
+      properties:
+        range_days:
+          type: integer
+        total_contacts:
+          type: integer
+          description: Contacts that are not archived
+        valid_opted_in_contacts:
+          type: integer
+          description: Active
+          opted in and not on the suppression list: null
+        active_campaigns:
+          type: integer
+          description: Campaigns that are QUEUED
+          SENDING or PAUSED: null
+        messages_submitted:
+          type: integer
+        messages_delivered:
+          type: integer
+        messages_read:
+          type: integer
+        messages_failed:
+          type: integer
+        customer_replies:
+          type: integer
+        opt_outs:
+          type: integer
+        messaging_capacity:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapacityRow'
+  responses:
+    Unauthenticated:
+      description: No valid session
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+paths:
+  /health:
+    get:
+      summary: Dependency health (used by Docker health checks)
+      security: []
+      responses:
+        '200':
+          description: Database and Redis reachable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
+                    - degraded
+                  checks:
+                    type: object
+                    properties:
+                      database:
+                        type: boolean
+                      redis:
+                        type: boolean
+        '503':
+          description: A dependency is down
+  /auth/login:
+    post:
+      summary: Sign in the administrator
+      security: []
+      description: Limited to 5 failed attempts per email and IP per 5 minutes, and 20 requests per minute per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                remember:
+                  type: boolean
+      responses:
+        '200':
+          description: Signed in; session cookie set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Admin'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Too many attempts. See the Retry-After header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/logout:
+    post:
+      summary: End the session
+      responses:
+        '200':
+          description: Signed out
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /auth/me:
+    get:
+      summary: Current administrator
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Admin'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /dashboard/stats:
+    get:
+      summary: Dashboard KPIs computed from stored records
+      parameters:
+      - in: query
+        name: days
+        schema:
+          type: integer
+          enum:
+          - 1
+          - 7
+          - 30
+          - 90
+          default: 30
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DashboardStats'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /dashboard/usage:
+    get:
+      summary: Rolling 24-hour sending capacity per WhatsApp account
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CapacityRow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /auth/confirm-password:
+    post:
+      summary: Re-enter the password (valid 10 minutes) before exports
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - password
+              properties:
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Confirmed
+        '422': &id001
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Too many attempts
+  /contacts:
+    get:
+      summary: Search, filter, sort and page through contacts (server-side)
+      parameters:
+      - &id002
+        in: query
+        name: q
+        schema:
+          type: string
+        description: Name, email or company contains; or 4+ digits of the number
+      - &id003
+        in: query
+        name: status
+        schema:
+          type: string
+        description: 'active | invalid | archived | all (default: everything except archived)'
+      - &id004
+        in: query
+        name: consent
+        schema:
+          type: string
+        description: unknown | opted_in | opted_out
+      - &id005
+        in: query
+        name: country
+        schema:
+          type: string
+        description: ISO-3166 alpha-2
+      - &id006
+        in: query
+        name: source
+        schema:
+          type: string
+        description: ''
+      - &id007
+        in: query
+        name: group_id
+        schema:
+          type: integer
+        description: ''
+      - &id008
+        in: query
+        name: tag_id
+        schema:
+          type: integer
+        description: ''
+      - &id009
+        in: query
+        name: suppressed
+        schema:
+          type: string
+        description: 0 | 1
+      - &id010
+        in: query
+        name: import_id
+        schema:
+          type: integer
+        description: Contacts created by this import
+      - in: query
+        name: sort
+        schema:
+          type: string
+          enum:
+          - created_at
+          - -created_at
+          - name
+          - -name
+          - last_interaction_at
+          - -last_interaction_at
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: per_page
+        schema:
+          type: integer
+          minimum: 10
+          maximum: 100
+      responses:
+        '200':
+          description: 'data: contacts; meta: current_page, last_page, per_page, total'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    post:
+      summary: Create a contact. The phone is normalized to E.164; consent starts as unknown.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - phone
+              properties:
+                phone:
+                  type: string
+                region:
+                  type: string
+                name:
+                  type: string
+                email:
+                  type: string
+                company:
+                  type: string
+                industry:
+                  type: string
+                product_interest:
+                  type: string
+                city:
+                  type: string
+                state:
+                  type: string
+                country:
+                  type: string
+                source:
+                  type: string
+                group_ids:
+                  type: array
+                  items:
+                    type: integer
+                tag_ids:
+                  type: array
+                  items:
+                    type: integer
+                custom_fields:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '201':
+          description: Created
+        '422': *id001
+  /contacts/{contact}:
+    parameters:
+    - in: path
+      name: contact
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: Contact with groups, tags, custom fields, suppression and consent history
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not found
+    patch:
+      summary: Update fields, groups (group_ids), tags (tag_ids), custom_fields or status
+      responses:
+        '200':
+          description: Updated
+        '422': *id001
+    delete:
+      summary: Archive (default) or ?permanent=1 delete when there is no campaign or message history
+      parameters:
+      - in: query
+        name: permanent
+        schema:
+          type: integer
+          enum:
+          - 0
+          - 1
+      responses:
+        '200':
+          description: Archived or deleted
+        '409':
+          description: Has history; archive instead
+  /contacts/{contact}/consents:
+    parameters:
+    - in: path
+      name: contact
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Append a consent record. Opt-in needs text and evidence; opt-out also suppresses the number.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              - source
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - opted_in
+                  - opted_out
+                source:
+                  type: string
+                text:
+                  type: string
+                evidence:
+                  type: string
+                captured_at:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Recorded
+        '409':
+          description: Number suppressed for a reason other than opt-out
+        '422': *id001
+  /contacts/facets:
+    get:
+      summary: Countries and sources in use, with counts (for filter menus)
+      responses:
+        '200':
+          description: OK
+  /contacts/bulk:
+    post:
+      summary: Bulk action on ids, or on all contacts matching filters
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - add_to_group
+                  - remove_from_group
+                  - add_tags
+                  - remove_tags
+                  - archive
+                  - restore
+                ids:
+                  type: array
+                  items:
+                    type: integer
+                  maxItems: 1000
+                all_matching:
+                  type: boolean
+                filters:
+                  type: object
+                group_id:
+                  type: integer
+                tag_ids:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: data.affected = number of contacts
+        '422': *id001
+  /contacts/export:
+    get:
+      summary: Stream matching contacts as CSV. Requires password confirmation within 10 minutes; audit-logged.
+      parameters:
+      - *id002
+      - *id003
+      - *id004
+      - *id005
+      - *id006
+      - *id007
+      - *id008
+      - *id009
+      - *id010
+      responses:
+        '200':
+          description: CSV file
+          content:
+            text/csv: {}
+        '423':
+          description: Password confirmation required
+  /contacts/imports:
+    get:
+      summary: Latest 50 imports
+      responses:
+        '200':
+          description: OK
+  /contacts/import:
+    post:
+      summary: Upload a CSV/XLSX (max 50 MB). Returns headers, 20 sample rows and a suggested mapping.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Uploaded
+        '422': *id001
+  /contacts/import/{import}:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: Import with preview (before start)
+      responses:
+        '200':
+          description: OK
+  /contacts/import/{import}/start:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Confirm mapping and options; the import runs on the imports queue
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - mapping
+              - duplicate_policy
+              properties:
+                mapping:
+                  type: array
+                  items:
+                    type: string
+                  description: 'Per column: a field name, custom:<key>, tags or ignore. Exactly one phone_e164.'
+                default_country:
+                  type: string
+                duplicate_policy:
+                  type: string
+                  enum:
+                  - skip
+                  - update_empty
+                  - update_all
+                group_id:
+                  type: integer
+                tag_ids:
+                  type: array
+                  items:
+                    type: integer
+                source:
+                  type: string
+      responses:
+        '200':
+          description: Queued
+        '422': *id001
+  /contacts/import/{import}/status:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: Progress counters
+      responses:
+        '200':
+          description: OK
+  /contacts/import/{import}/resume:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Resume a failed or stalled import from its checkpoint
+      responses:
+        '200':
+          description: Queued
+        '409':
+          description: Not failed or stalled
+  /contacts/import/{import}/cancel:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Cancel; rows already imported are kept
+      responses:
+        '200':
+          description: Cancelled
+        '409':
+          description: Already finished
+  /contacts/import/{import}/report:
+    parameters:
+    - in: path
+      name: import
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: CSV of invalid rows, duplicates and warnings with their line numbers
+      responses:
+        '200':
+          description: CSV
+          content:
+            text/csv: {}
+        '404':
+          description: No report
+  /groups:
+    get:
+      summary: List groups
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create group
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Created
+        '422': *id001
+  /groups/{group}:
+    parameters:
+    - in: path
+      name: group
+      required: true
+      schema:
+        type: integer
+    patch:
+      summary: Rename or describe
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete group (contacts are kept)
+      responses:
+        '200':
+          description: OK
+  /groups/{group}/members:
+    parameters:
+    - in: path
+      name: group
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Add contact_ids
+      responses:
+        '200':
+          description: data.added
+    delete:
+      summary: Remove contact_ids
+      responses:
+        '200':
+          description: data.removed
+  /tags:
+    get:
+      summary: List tags
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create tag
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                color:
+                  type: string
+                  pattern: ^#[0-9a-fA-F]{6}$
+      responses:
+        '201':
+          description: Created
+        '422': *id001
+  /tags/{tag}:
+    parameters:
+    - in: path
+      name: tag
+      required: true
+      schema:
+        type: integer
+    patch:
+      summary: Rename or recolour
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete tag
+      responses:
+        '200':
+          description: OK
+  /custom-fields:
+    get:
+      summary: List custom fields
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create custom field
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - field_key
+              - field_label
+              - field_type
+              properties:
+                field_key:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_]*$
+                field_label:
+                  type: string
+                field_type:
+                  type: string
+                  enum:
+                  - text
+                  - number
+                  - date
+                  - boolean
+                  - select
+                options:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Created
+        '422': *id001
+  /custom-fields/{customField}:
+    parameters:
+    - in: path
+      name: customField
+      required: true
+      schema:
+        type: integer
+    patch:
+      summary: Change label or select options (key and type are fixed)
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete field and its values
+      responses:
+        '200':
+          description: OK
+  /suppressions:
+    get:
+      summary: Suppressed numbers (paginated)
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+      - in: query
+        name: reason
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Suppress a number
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - phone
+              - reason
+              properties:
+                phone:
+                  type: string
+                region:
+                  type: string
+                reason:
+                  type: string
+                  enum:
+                  - opt_out
+                  - complaint
+                  - bounced
+                  - invalid
+                  - manual
+                source:
+                  type: string
+      responses:
+        '201':
+          description: Added
+        '200':
+          description: Already listed
+        '422': *id001
+  /suppressions/{suppression}:
+    parameters:
+    - in: path
+      name: suppression
+      required: true
+      schema:
+        type: integer
+    delete:
+      summary: Remove. Does not re-subscribe an opted-out contact.
+      responses:
+        '200':
+          description: OK
+  /settings/whatsapp:
+    get:
+      summary: Connection settings. Mode (live or mock), Graph version, which env values are set, webhook URL, verify token, fields to subscribe, connected numbers. The access token is never returned.
+      responses:
+        '200':
+          description: OK
+  /settings/whatsapp/connect:
+    post:
+      summary: Connect a number. Checks the token with Meta, confirms the number belongs to the WABA, subscribes the app, stores the token encrypted and syncs templates. Nothing is saved if a check fails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [waba_id, phone_number_id, access_token]
+              properties:
+                waba_id:
+                  type: string
+                  pattern: '^\d{5,25}$'
+                phone_number_id:
+                  type: string
+                  pattern: '^\d{5,25}$'
+                access_token:
+                  type: string
+      responses:
+        '201':
+          description: Connected
+        '409':
+          description: META_APP_SECRET, WHATSAPP_VERIFY_TOKEN or WHATSAPP_GRAPH_VERSION missing from the server .env
+        '422':
+          description: Validation error or Meta rejected the IDs or token (message explains which)
+  /settings/whatsapp/{account}:
+    parameters:
+    - in: path
+      name: account
+      required: true
+      schema:
+        type: integer
+    patch:
+      summary: Update campaign sending speed (throughput_mps, capped by Meta's throughput level).
+      responses:
+        '200':
+          description: OK
+        '422':
+          description: Above the cap
+    delete:
+      summary: Disconnect. Deletes the stored token; history is kept.
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: A campaign on this number is queued or sending
+  /settings/whatsapp/{account}/token:
+    put:
+      summary: Replace the access token (checked with Meta first).
+      responses:
+        '200':
+          description: OK
+        '422':
+          description: Token rejected
+  /settings/whatsapp/{account}/refresh:
+    post:
+      summary: Re-read status, limit and quality from Meta, then sync templates.
+      responses:
+        '200':
+          description: OK
+  /settings/whatsapp/test:
+    post:
+      summary: Send one approved template to a number you own. Values are validated against the template before calling Meta.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_id, template_id, phone]
+              properties:
+                account_id:
+                  type: integer
+                template_id:
+                  type: integer
+                phone:
+                  type: string
+                country:
+                  type: string
+                  description: ISO 3166-1 alpha-2, used when phone has no + prefix
+                values:
+                  type: object
+                  description: header, body (list or named map), buttons
+      responses:
+        '201':
+          description: Accepted by Meta (or by the mock transport; transport field says which)
+        '422':
+          description: Validation errors per field, or Meta error in plain words
+  /settings/whatsapp/test/{message}:
+    get:
+      summary: Delivery progress of a test message (accepted, sent, delivered, read, failed).
+      parameters:
+      - in: path
+        name: message
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+  /settings/usage:
+    get:
+      summary: Live messages by status and purpose over the last 30 days (mock messages excluded).
+      responses:
+        '200':
+          description: OK
+  /templates:
+    get:
+      summary: Synced templates. Filters status (default excludes DELETED), category, q, account.
+      responses:
+        '200':
+          description: OK
+  /templates/sync:
+    post:
+      summary: Sync templates from Meta for every connected number.
+      responses:
+        '200':
+          description: OK
+  /templates/{template}:
+    get:
+      summary: One template with components, preview and the values a campaign must fill.
+      parameters:
+      - in: path
+        name: template
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+  /webhooks/whatsapp:
+    servers:
+    - url: /
+    get:
+      summary: Meta verification handshake (hub.mode, hub.verify_token, hub.challenge). Returns the challenge or 403.
+      security: []
+      responses:
+        '200':
+          description: Challenge echoed
+        '403':
+          description: Wrong verify token
+    post:
+      summary: Signed webhook from Meta (X-Hub-Signature-256). Stored once and queued.
+      security: []
+      responses:
+        '200':
+          description: EVENT_RECEIVED
+        '401':
+          description: Bad signature
+        '400':
+          description: Not a WhatsApp payload

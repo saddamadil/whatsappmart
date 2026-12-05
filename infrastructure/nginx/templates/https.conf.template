@@ -1,0 +1,89 @@
+# Production: HTTPS only. HTTP redirects to HTTPS except the ACME challenge path.
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location = /healthz { access_log off; return 200 "ok"; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    set $fwd_https on;
+    # ---- Laravel: API, Sanctum CSRF cookie, Meta webhooks, Horizon dashboard ----
+    location = /api/v1/auth/login {
+        limit_req zone=login burst=5 nodelay;
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /var/www/html/public/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param HTTPS $fwd_https;
+        fastcgi_pass backend:9000;
+    }
+
+    location ^~ /webhooks/ {
+        limit_req zone=webhooks burst=2000 nodelay;
+        # The raw request body reaches PHP unchanged, so the X-Hub-Signature-256 check sees exactly what Meta signed.
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /var/www/html/public/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param HTTPS $fwd_https;
+        fastcgi_read_timeout 30s;
+        fastcgi_pass backend:9000;
+    }
+
+    location ~ ^/(api|sanctum|horizon|up)(/|$) {
+        limit_req zone=api burst=60 nodelay;
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /var/www/html/public/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param HTTPS $fwd_https;
+        fastcgi_read_timeout 60s;
+        fastcgi_pass backend:9000;
+    }
+
+    # ---- Next.js frontend: everything else ----
+    location /_next/static/ {
+        proxy_pass http://frontend;
+        proxy_set_header Host $host;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location / {
+        proxy_pass http://frontend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok";
+    }
+}
+
+# Reject requests for any other host name.
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}

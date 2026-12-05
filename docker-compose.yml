@@ -1,0 +1,192 @@
+# Production stack for one Ubuntu VPS. Only nginx publishes ports (80, 443).
+# Usage: cp .env.example .env && edit; then infrastructure/scripts/deploy.sh
+name: wme
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: infrastructure/php/Dockerfile
+    target: production
+  image: wme-backend:latest
+  env_file: .env
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    QUEUE_CONNECTION: redis
+    CACHE_STORE: redis
+    SESSION_DRIVER: redis
+    SESSION_SECURE_COOKIE: "true"
+    SESSION_HTTP_ONLY: "true"
+    SESSION_SAME_SITE: lax
+    APP_URL: https://${DOMAIN}
+    SANCTUM_STATEFUL_DOMAINS: ${DOMAIN}
+    FRONTEND_URL: ""
+  volumes:
+    - backend_storage:/var/www/html/storage/app
+  depends_on:
+    mysql: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  networks: [internal]
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  nginx:
+    build:
+      context: .
+      dockerfile: infrastructure/nginx/Dockerfile
+    image: wme-nginx:latest
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certbot_conf:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      backend: { condition: service_healthy }
+      frontend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./frontend
+      target: production
+      args:
+        NEXT_PUBLIC_APP_NAME: ${APP_NAME:-Marketing Engine}
+        NEXT_PUBLIC_DEFAULT_REGION: ${CONTACTS_DEFAULT_REGION:-US}
+    image: wme-frontend:latest
+    environment:
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE:-wme_session}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    <<: *backend
+    command: ["php-fpm"]
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/fpm-ping SCRIPT_FILENAME=/fpm-ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  campaign-worker:
+    <<: *backend
+    # Queues: campaign-control, whatsapp-send, message-retry, imports, analytics
+    command: ["php", "artisan", "horizon", "--environment=campaign"]
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'artisan horizon' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  webhook-worker:
+    <<: *backend
+    # Queue: webhooks (kept apart so campaign sending never delays status processing)
+    command: ["php", "artisan", "horizon", "--environment=webhooks"]
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'artisan horizon' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'schedule:work' >/dev/null"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_DATABASE:-wme}
+      DB_DATABASE: ${DB_DATABASE:-wme}
+      DB_USERNAME: ${DB_USERNAME:-wme}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_BACKUP_USERNAME: ${DB_BACKUP_USERNAME:-wme_backup}
+      DB_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?set DB_BACKUP_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./infrastructure/mysql/my.cnf:/etc/mysql/conf.d/app.cnf:ro
+      - ./infrastructure/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  # One-off: obtain and renew TLS certificates (see infrastructure/scripts/init-ssl.sh, renew-ssl.sh)
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["tools"]
+    volumes:
+      - certbot_conf:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  mysql_data:
+  redis_data:
+  backend_storage:
+  certbot_conf:
+  certbot_www:

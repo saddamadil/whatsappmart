@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@import "@fontsource-variable/public-sans";
+
+/*
+ * Design tokens. Light neutral canvas, deep navy ink, one restrained accent (deep green)
+ * used only for primary actions, the active navigation item and the capacity meter.
+ */
+:root {
+  --canvas: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #13233b;
+  --ink-soft: #33425a;
+  --muted: #5d6b82;
+  --line: #e4e8ef;
+  --line-strong: #cfd6e1;
+  --accent: #0b6e4f;
+  --accent-hover: #095c42;
+  --accent-soft: #e7f3ee;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --warn: #9a5a06;
+  --warn-soft: #fdf3e2;
+  --info: #2457a6;
+  --info-soft: #e9f0fb;
+  --focus: #2457a6;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-2xs: 0.6875rem;
+  --radius-control: 6px;
+  --radius-panel: 10px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: "cv05" 1;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,54 @@
+# Local development overrides:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# App on http://localhost:8080 (nginx), Next.js hot reload, code bind-mounted, debug on.
+services:
+  nginx:
+    environment:
+      NGINX_MODE: dev
+    ports: !override
+      - "8080:80"
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    image: wme-frontend:dev
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    healthcheck:
+      start_period: 120s
+
+  backend: &dev-backend
+    build:
+      context: .
+      dockerfile: infrastructure/php/Dockerfile
+      target: dev
+    image: wme-backend:dev
+    environment: &dev-env
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8080
+      SESSION_SECURE_COOKIE: "false"
+      SANCTUM_STATEFUL_DOMAINS: localhost:8080
+    volumes:
+      - ./backend:/var/www/html
+  campaign-worker:
+    <<: *dev-backend
+    # One local Horizon runs every pool (see config/horizon.php "local")
+    command: ["php", "artisan", "horizon", "--environment=local"]
+  webhook-worker:
+    <<: *dev-backend
+    command: ["sh", "-c", "echo 'webhooks run inside campaign-worker in development'; sleep infinity"]
+    healthcheck:
+      test: ["CMD", "true"]
+  scheduler:
+    <<: *dev-backend
+    command: ["php", "artisan", "schedule:work"]
+
+  mysql:
+    ports:
+      - "127.0.0.1:3307:3306"
+
+volumes:
+  frontend_node_modules:

@@ -15,18 +15,55 @@ A private tool for one administrator. It runs manually launched, segmented Whats
 
 ## Directory structure
 
-- `backend/`: Laravel API, workers, scheduler, migrations and tests
-- `frontend/`: Next.js admin dashboard
-- `infrastructure/`: nginx, PHP, MySQL, Redis and deployment scripts
-- `docs/`: architecture, ER diagram, plan, progress, deployment and OpenAPI
-- `docker-compose.yml`: production services
-- `docker-compose.dev.yml`: development overrides
-- `.env.example`: environment configuration template
+```
+whatsapp-marketing-engine/
+├── backend/                        Laravel API, workers, scheduler
+│   ├── app/
+│   │   ├── Console/Commands/       admin:create
+│   │   ├── Enums/                  CampaignStatus (state machine), ConsentStatus, ContactStatus
+│   │   ├── Http/Controllers/Api/V1/ Auth, Dashboard, Health, Contacts, Consent, Import, Export,
+│   │   │                           Bulk, Groups, Tags, Custom fields, Suppression
+│   │   ├── Http/Controllers/Webhooks/  WhatsApp webhook (signature check, store once, queue)
+│   │   ├── Http/Middleware/        SecurityHeaders
+│   │   ├── Http/Requests/          Form requests
+│   │   ├── Models/                 24 Eloquent models
+│   │   ├── Jobs/                   ImportContactsJob, ProcessWebhookJob, UpdateMessageStatusJob,
+│   │   │                           RefreshWhatsAppAccountJob, SyncTemplatesJob
+│   │   ├── Services/               Audit, Analytics, Contacts (phone normalizer, consent, import,
+│   │   │                           spreadsheet reader, filters), WhatsApp (Graph client, mock transport,
+│   │   │                           template builder, account manager, webhook processors); Campaigns in Phase 4
+│   │   └── Support/ApiResponse.php Consistent JSON envelope
+│   ├── config/horizon.php          One supervisor per queue; campaign and webhook pools separated
+│   ├── config/whatsapp.php         Graph version, app secret, US marketing rule, opt-out keywords
+│   ├── database/migrations/        19 reversible migrations
+│   ├── routes/api.php              /api/v1
+│   └── tests/                      Feature + Unit (run on MySQL)
+├── frontend/                       Next.js admin dashboard
+│   ├── app/login/                  Sign-in
+│   ├── app/(app)/                  Signed-in area: dashboard, contacts (list, detail, imports,
+│   │                               suppression, tags, custom fields), groups, segments,
+│   │                               campaigns, templates, inbox, reports, whatsapp, settings
+│   ├── components/{ui,app-shell}/  Design-system components and the app shell
+│   ├── hooks/ services/ types/ lib/
+│   ├── proxy.ts                    Redirects signed-out visitors to /login
+│   └── Dockerfile
+├── infrastructure/
+│   ├── nginx/                      Reverse proxy, HTTPS, ACME, rate limits
+│   ├── php/                        Backend Dockerfile, php.ini, php-fpm pool, entrypoint
+│   ├── mysql/                      my.cnf, least-privilege users
+│   ├── redis/                      Persistence (AOF), no eviction
+│   └── scripts/                    deploy, init-ssl, renew-ssl, backup, restore, test
+├── docs/                           Architecture, ER diagram, plan, progress, deployment, OpenAPI
+├── docker-compose.yml              Production: nginx, frontend, backend, campaign-worker,
+│                                   webhook-worker, scheduler, mysql, redis
+├── docker-compose.dev.yml          Development overrides
+└── .env.example
+```
 
 ## Quick start
 
-- **Production VPS:** follow `docs/DEPLOYMENT.md`. Fill in `.env`, then run `infrastructure/scripts/deploy.sh`, `infrastructure/scripts/init-ssl.sh` and `docker compose exec backend php artisan admin:create`.
-- **Development:** run `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`, then open http://localhost:8080.
+- **Production VPS:** follow `docs/DEPLOYMENT.md`. In short: fill in `.env`, then run `infrastructure/scripts/deploy.sh`, `infrastructure/scripts/init-ssl.sh` and `docker compose exec backend php artisan admin:create`.
+- **Development:** `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`, then open http://localhost:8080.
 
 ## Administrator setup
 
@@ -35,21 +72,23 @@ A private tool for one administrator. It runs manually launched, segmented Whats
 3. Forgot the password? Run `php artisan admin:create --reset` on the server.
 4. The queue dashboard is at `/horizon` and is only reachable when signed in.
 
-## Operational safeguards
+## Rules the engine enforces (now and in later phases)
 
 - Campaigns launch only after explicit confirmation. There is no automatic launch, and the automation tables exist but are disabled.
 - Imports never create consent and never clear an opt-out. Consent history is append-only.
-- Suppressed, invalid and non-consenting numbers are always excluded at launch.
-- Sending respects the live Meta portfolio messaging limit and a configurable messages-per-second ceiling.
-- Marketing templates to US (+1) recipients are excluded by default through `WHATSAPP_EXCLUDE_US_MARKETING`.
-- The WhatsApp access token is encrypted with `APP_KEY`, never sent to the browser and never logged.
-- No unofficial WhatsApp Web automation is used.
+- Suppressed, invalid and non-consenting numbers are always excluded at launch, whatever the segment rules say.
+- Sending respects the live Meta portfolio messaging limit (250 / 2K / 10K / 100K / unlimited unique recipients per rolling 24 hours) and a configurable messages-per-second ceiling. It never rotates numbers to get around limits.
+- Marketing templates to US (+1) recipients are excluded by default, because Meta does not deliver them (paused since 1 April 2025). Turn this off with `WHATSAPP_EXCLUDE_US_MARKETING=false` if Meta lifts the pause.
+- The WhatsApp access token is encrypted with `APP_KEY`. It is never sent to the browser and never logged.
+- No unofficial WhatsApp Web automation is used anywhere.
 
 ## Documentation
 
-- `docs/ARCHITECTURE.md`
-- `docs/ER_DIAGRAM.md`
-- `docs/IMPLEMENTATION_PLAN.md`
-- `docs/PROGRESS.md`
-- `docs/DEPLOYMENT.md`
-- `docs/openapi.yaml`
+| File | Contents |
+|---|---|
+| `docs/ARCHITECTURE.md` | Architecture assessment, platform facts, components, risks |
+| `docs/ER_DIAGRAM.md` | Database ER diagram, delete rules, additions to the spec |
+| `docs/IMPLEMENTATION_PLAN.md` | Phases and the Phase 1 / Phase 2 task lists |
+| `docs/PROGRESS.md` | What was built and verified, and what could not be verified |
+| `docs/DEPLOYMENT.md` | Ubuntu VPS guide: firewall, Docker, SSL, backups, restore, updates |
+| `docs/openapi.yaml` | API reference (OpenAPI 3.1) |
