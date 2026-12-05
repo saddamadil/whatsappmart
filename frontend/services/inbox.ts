@@ -29,7 +29,7 @@ export const reportsService = {
   overview: (params: { from?: string; to?: string; include_mock?: string }) => api<Envelope<ReportOverview>>("/reports/overview", { params }).then((r) => r.data),
   exportUrl: (params: { from?: string; to?: string; include_mock?: string }) => `/api/v1/reports/export${qs(params)}`,
   campaignPerformance: () => api<Envelope<CampaignReportRow[]>>("/dashboard/campaign-performance").then((r) => r.data),
-  messages: (params: MessageFilters & { page?: number }) => api<{ data: MessageRow[]; meta: PageMeta }>("/messages", { params }),
+  messages: (params: MessageFilters & { page?: number }) => api<{ data: MessageRow[]; meta: PageMeta & { total_capped?: boolean } }>("/messages", { params }),
   message: (id: number) => api<Envelope<MessageDetail>>(`/messages/${id}`).then((r) => r.data),
   messagesExportUrl: (params: MessageFilters) => `/api/v1/messages/export${qs(params)}`,
   campaignExportUrl: (id: number) => `/api/v1/campaigns/${id}/export`,

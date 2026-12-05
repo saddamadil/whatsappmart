@@ -9,6 +9,8 @@ Target: Ubuntu 24.04 LTS, Docker Engine with the Compose plugin, and one domain 
 | Up to about 50,000 | 2 | 4 GB | 40 GB SSD |
 | 100,000+ with daily campaigns | 4 | 8 GB | 80 GB SSD |
 
+Sizing is based on the load test in `LOAD_TEST.md`: one 2-core machine sustained about 30 messages per second with simulated delivery and read webhooks at the same time.
+
 MySQL's `innodb_buffer_pool_size` is set to 1 GB in `infrastructure/mysql/my.cnf`. On an 8 GB server you can raise it to 2 to 3 GB.
 
 ## 2. Prepare the server (as root)
@@ -71,13 +73,16 @@ docker compose exec backend php artisan admin:create   # create the administrato
 
 Then open `https://your-domain/login`.
 
-**Lock the PHP dependencies.** After the first successful build, save the resolved versions so later builds are identical:
+**PHP dependency versions are pinned automatically.** On the first run, `deploy.sh` resolves them once inside the build image and writes `backend/composer.lock`. Commit that file, so every later build installs exactly the same versions. Every deploy also runs `composer audit` and prints a warning if a known security advisory affects an installed package.
 
-```bash
-docker compose run --rm --no-deps --entrypoint sh backend -c 'cat composer.lock' > backend/composer.lock
-```
+**Alerts.** Set these in `.env` to be told when something breaks (checked every five minutes; you get one message when a problem starts and one when it clears):
 
-Commit `backend/composer.lock` to your repository.
+- `ALERT_EMAIL`: needs the `MAIL_*` settings of any SMTP provider.
+- `ALERT_WEBHOOK_URL`, or as well: a Slack incoming webhook, Discord webhook or Google Chat space webhook.
+
+**Settings > System health** shows the same checks.
+
+**Keep a copy of `.env` in a password manager.** Above all keep `APP_KEY`: the stored WhatsApp token is encrypted with it, and a restored database can't read the token without the same key.
 
 ## 5b. Connect WhatsApp (use a new Meta app for this engine)
 
@@ -122,7 +127,12 @@ The scheduler runs `campaigns:reconcile` every five minutes: it closes sends int
 17 3 * * * /opt/wme/infrastructure/scripts/renew-ssl.sh >> /var/log/wme-ssl.log 2>&1
 ```
 
-Application schedules (template sync, limit refresh and so on) run inside the `scheduler` container. They need no host cron.
+Application schedules run inside the `scheduler` container and need no host cron:
+- account refresh every 15 minutes, template sync hourly;
+- `campaigns:reconcile` and `system:check` every 5 minutes;
+- campaign report refresh daily.
+
+`backup.sh` records each successful backup in the app, so the Backups health check (and its alert) notices when backups stop.
 
 Copy `/var/backups/wme` off the server as well, for example with `rclone` to object storage. A backup kept only on the VPS disk is lost if the VPS is lost.
 

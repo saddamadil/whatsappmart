@@ -1,5 +1,54 @@
 # Development progress
 
+## 5 Dec 2026: Phase 6 (Production) complete
+
+**Security** (details in SECURITY.md)
+- Reviewed every item of spec section 15.
+- Dependency audits: npm 0 vulnerabilities. PHP: 113 packages checked against the FriendsOfPHP advisory database, none affected; Packagist was unreachable from the build machine, so `composer audit` now also runs in `deploy.sh`.
+- Fixes:
+  - a content security policy, checked on every screen;
+  - a 3 MB body limit on webhooks;
+  - `composer.lock` generated and audited on deploy;
+  - `.env` set to permission 600;
+  - a warning when mock mode is on;
+  - the unused `OPENAI_API_KEY` removed.
+- New test: every API route except health and login refuses anonymous requests (all 80+ routes are called).
+
+**Monitoring**
+- `system:check` runs every 5 minutes. It checks the database, Redis memory, Horizon workers per group, queue backlog, failed jobs, stuck webhooks, WhatsApp number health and token, auto-paused or stalled campaigns, disk space and backup age.
+- Alerts go by email and/or a chat webhook (Slack, Discord or Google Chat), only when a problem appears or clears.
+- **Settings > System health** shows the results, with a "Check now" button.
+- `backup.sh` records each successful backup.
+
+**Load test** (details in LOAD_TEST.md)
+- A 101,715-recipient campaign ran with 150,582 signed webhooks through nginx, all accepted.
+- 0 duplicates and 0 unconsented sends.
+- 3 graceful worker restarts during sending.
+- Reports and history were measured on 1,011,103 messages.
+- Backup and restore drill: 9.5 s backup, 62 s restore, data identical.
+
+**Fixed because of the load test**
+- Worker deadlocks (counters now updated after commit; 0 since).
+- Fallback for a message Meta accepted but that failed to save.
+- Horizon history that would have filled Redis at production speed.
+- The reconcile command re-queuing webhook backlogs.
+- Slow history and report queries at 1M messages:
+  - history page from 5.2 s to 0.03 s;
+  - search from 4.0 s to 0.09 s;
+  - 90-day dashboard from 4.3 s to 0.9 s.
+- Worker counts are now set in `.env` (`HORIZON_SEND_WORKERS`, `HORIZON_WEBHOOK_WORKERS`).
+
+**Documentation**
+- FINAL_REPORT.md (definition of done, deliverables, first-deploy checklist)
+- ADMIN_GUIDE.md (daily use)
+- RUNBOOK.md (alerts and recovery)
+- SECURITY.md
+- LOAD_TEST.md
+
+**Verified:** `php artisan test` 148 passed (1,495 assertions); frontend type-check, lint and build clean.
+
+**Not verified here:** the Docker stack on a VPS and live Meta calls. FINAL_REPORT.md has the checklist for your first deploy.
+
 ## 5 Dec 2026: Phase 5 (Reporting and inbox) complete
 
 **Built**

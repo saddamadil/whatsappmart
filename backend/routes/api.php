@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SegmentController;
 use App\Http\Controllers\Api\V1\SuppressionController;
+use App\Http\Controllers\Api\V1\SystemController;
 use App\Http\Controllers\Api\V1\TagController;
 use App\Http\Controllers\Api\V1\TemplateController;
 use App\Http\Controllers\Api\V1\WhatsAppSettingsController;
@@ -75,6 +76,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('settings/whatsapp/{account}/token', [WhatsAppSettingsController::class, 'replaceToken'])->whereNumber('account')->name('settings.whatsapp.token');
         Route::post('settings/whatsapp/{account}/refresh', [WhatsAppSettingsController::class, 'refresh'])->whereNumber('account')->name('settings.whatsapp.refresh');
         Route::delete('settings/whatsapp/{account}', [WhatsAppSettingsController::class, 'destroy'])->whereNumber('account')->name('settings.whatsapp.destroy');
+        Route::get('system/status', [SystemController::class, 'status'])->name('system.status');
+        Route::post('system/check', [SystemController::class, 'check'])->middleware('throttle:10,1')->name('system.check');
         Route::get('settings/usage', [WhatsAppSettingsController::class, 'usage'])->name('settings.usage');
 
         // Segments (spec section 8)

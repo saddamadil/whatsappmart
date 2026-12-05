@@ -1,5 +1,8 @@
 <?php
 
+use App\Jobs\ProcessWebhookJob;
+use App\Jobs\SendWhatsAppMessageJob;
+use App\Jobs\UpdateMessageStatusJob;
 use Illuminate\Support\Str;
 
 /*
@@ -14,7 +17,7 @@ $pools = [
     ],
     'whatsapp-send' => [
         'connection' => 'redis', 'queue' => ['whatsapp-send', 'message-retry'], 'balance' => 'auto',
-        'autoScalingStrategy' => 'size', 'minProcesses' => 1, 'maxProcesses' => 5, 'balanceMaxShift' => 1, 'balanceCooldown' => 3,
+        'autoScalingStrategy' => 'size', 'minProcesses' => 1, 'maxProcesses' => (int) env('HORIZON_SEND_WORKERS', 5), 'balanceMaxShift' => 1, 'balanceCooldown' => 3,
         'memory' => 128, 'tries' => 1, 'timeout' => 30, 'nice' => 0,
     ],
     'imports' => [
@@ -27,7 +30,7 @@ $pools = [
     ],
     'webhooks' => [
         'connection' => 'redis', 'queue' => ['webhooks'], 'balance' => false,
-        'maxProcesses' => 2, 'minProcesses' => 2, 'memory' => 128, 'tries' => 5, 'timeout' => 60, 'nice' => 0,
+        'maxProcesses' => (int) env('HORIZON_WEBHOOK_WORKERS', 2), 'minProcesses' => (int) env('HORIZON_WEBHOOK_WORKERS', 2), 'memory' => 128, 'tries' => 5, 'timeout' => 60, 'nice' => 0,
     ],
 ];
 
@@ -141,9 +144,9 @@ return [
     */
 
     'trim' => [
-        'recent' => 60,
+        'recent' => 5,
         'pending' => 60,
-        'completed' => 60,
+        'completed' => 5,
         'recent_failed' => 10080,
         'failed' => 10080,
         'monitored' => 10080,
@@ -161,7 +164,12 @@ return [
     */
 
     'silenced' => [
-        // App\Jobs\ExampleJob::class,
+        // High-volume jobs: not kept in the "completed jobs" list (they still count in metrics, and
+        // failures are still kept). At 80 sends/s plus up to 3 webhooks per message, keeping them would
+        // fill Redis within an hour.
+        SendWhatsAppMessageJob::class,
+        ProcessWebhookJob::class,
+        UpdateMessageStatusJob::class,
     ],
 
     'silenced_tags' => [

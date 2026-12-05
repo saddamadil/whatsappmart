@@ -137,6 +137,28 @@ class SendWhatsAppMessageJob implements ShouldQueue
         }
 
         $sent = $result['r'];
+        try {
+            $this->recordSent($r, $campaign, $account, $template, $sent, $p);
+        } catch (Throwable $e) {
+            // Meta accepted the message but saving failed. Never leave it looking unsent: mark the
+            // recipient submitted with Meta's id in the error text, and log it for follow-up.
+            Log::critical('campaign.sent_but_not_saved', ['recipient_id' => $r->id, 'wamid' => $sent['wamid'], 'error' => $e->getMessage()]);
+            DB::table('campaign_recipients')->where('id', $r->id)->update([
+                'status' => 'submitted', 'submitted_at' => now(), 'error_code' => 'save_failed',
+                'error_message' => mb_substr("Accepted by Meta as {$sent['wamid']}, but saving the message failed: ".$e->getMessage(), 0, 1000), 'updated_at' => now(),
+            ]);
+            $this->bump($campaign->id, 'submitted_count');
+            $this->maybeFinish($campaign->id, $campaigns);
+
+            return;
+        }
+        $this->bump($campaign->id, 'submitted_count');
+
+        $this->maybeFinish($campaign->id, $campaigns);
+    }
+
+    private function recordSent(CampaignRecipient $r, Campaign $campaign, $account, $template, array $sent, array $p): void
+    {
         DB::transaction(function () use ($r, $campaign, $account, $template, $sent, $p) {
             $message = Message::create([
                 'campaign_id' => $campaign->id, 'contact_id' => $r->contact_id, 'whatsapp_account_id' => $account->id,
@@ -147,11 +169,8 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'status' => 'submitted', 'message_id' => $message->id, 'submitted_at' => now(),
                 'values_json' => json_encode($p['values']), 'error_code' => null, 'error_message' => null, 'updated_at' => now(),
             ]);
-            DB::table('campaigns')->where('id', $campaign->id)->update(['submitted_count' => DB::raw('submitted_count + 1'), 'updated_at' => now()]);
             $this->batchProgress($r);
-        }, 3);
-
-        $this->maybeFinish($campaign->id, $campaigns);
+        }, 5);
     }
 
     private function graphError(GraphException $e, CampaignRecipient $r, Campaign $campaign, CampaignService $campaigns): void
@@ -184,27 +203,38 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
     private function skip(CampaignRecipient $r, string $reason, Campaign $campaign, ?string $detail = null): void
     {
-        DB::transaction(function () use ($r, $reason, $campaign, $detail) {
+        DB::transaction(function () use ($r, $reason, $detail) {
             DB::table('campaign_recipients')->where('id', $r->id)->update([
                 'status' => 'skipped', 'skip_reason' => $reason, 'error_message' => $detail, 'updated_at' => now(),
             ]);
-            DB::table('campaigns')->where('id', $campaign->id)->update(['skipped_count' => DB::raw('skipped_count + 1'), 'updated_at' => now()]);
             $this->batchProgress($r);
         }, 3);
+        $this->bump($campaign->id, 'skipped_count');
         $this->maybeFinish($campaign->id, app(CampaignService::class));
     }
 
     /** Failed before Meta accepted it. Kept with the reason; the campaign report lists these. */
     private function fail(CampaignRecipient $r, Campaign $campaign, string $code, string $message): void
     {
-        DB::transaction(function () use ($r, $campaign, $code, $message) {
+        DB::transaction(function () use ($r, $code, $message) {
             DB::table('campaign_recipients')->where('id', $r->id)->update([
                 'status' => 'failed', 'error_code' => mb_substr($code, 0, 20), 'error_message' => mb_substr($message, 0, 1000), 'updated_at' => now(),
             ]);
-            DB::table('campaigns')->where('id', $campaign->id)->update(['failed_count' => DB::raw('failed_count + 1'), 'updated_at' => now()]);
             $this->batchProgress($r);
         }, 3);
+        $this->bump($campaign->id, 'failed_count');
         $this->maybeFinish($campaign->id, app(CampaignService::class));
+    }
+
+    /**
+     * Campaign counters are updated on their own, after the transaction commits. Inserting a message
+     * takes a shared lock on its campaign row (foreign key); updating the same row inside that
+     * transaction made concurrent workers deadlock. A crash between commit and this line can leave a
+     * counter one short: GenerateCampaignReportJob recomputes them from the messages when the campaign ends.
+     */
+    private function bump(int $campaignId, string $column): void
+    {
+        DB::table('campaigns')->where('id', $campaignId)->update([$column => DB::raw("{$column} + 1"), 'updated_at' => now()]);
     }
 
     private function giveBack(SendLimiter $limiter, $account, CampaignRecipient $r, array $slot): void

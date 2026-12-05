@@ -19,17 +19,37 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** Message history (spec section 13): every outbound and inbound message with its delivery events. */
 class MessageController extends Controller
 {
+    private const COUNT_CAP = 10000;
+
     public function index(Request $request): JsonResponse
     {
-        $page = $this->query($this->filters($request))
+        $f = $this->filters($request);
+        // Counting a million rows for a page footer was the slow part. Count on messages alone,
+        // and stop at 10,000 ("10,000+"): nobody pages past that; filters narrow it instead.
+        $total = DB::query()->fromSub($this->query($f, joins: false)->select('m.id')->limit(self::COUNT_CAP + 1), 'x')->count();
+        $capped = $total > self::COUNT_CAP;
+        // Page of messages first (primary key order, 50 rows), then names for just those rows.
+        // Joining campaigns in the same query made MySQL scan and sort all messages (3 s at 1M).
+        $page = $this->query($f, joins: false)
             ->select('m.id', 'm.direction', 'm.message_type', 'm.purpose', 'm.transport', 'm.status', 'm.error_code', 'm.error_message',
-                'm.created_at', 'm.sent_at', 'm.delivered_at', 'm.read_at', 'm.failed_at', 'm.campaign_id', 'k.name as campaign_name',
-                'c.id as contact_id', 'c.name as contact_name', 'c.phone_e164', 't.name as template_name')
+                'm.created_at', 'm.sent_at', 'm.delivered_at', 'm.read_at', 'm.failed_at', 'm.campaign_id', 'm.contact_id', 'm.template_id')
             ->orderByDesc('m.id')
-            ->paginate(50);
+            ->paginate(50, total: $total);
+        $rows = collect($page->items());
+        $contacts = DB::table('contacts')->whereIn('id', $rows->pluck('contact_id')->unique())->get(['id', 'name', 'phone_e164'])->keyBy('id');
+        $campaigns = DB::table('campaigns')->whereIn('id', $rows->pluck('campaign_id')->filter()->unique())->pluck('name', 'id');
+        $templates = DB::table('whatsapp_templates')->whereIn('id', $rows->pluck('template_id')->filter()->unique())->pluck('name', 'id');
+        $rows->each(function ($m) use ($contacts, $campaigns, $templates) {
+            $c = $contacts[$m->contact_id] ?? null;
+            $m->contact_name = $c?->name;
+            $m->phone_e164 = $c?->phone_e164;
+            $m->campaign_name = $campaigns[$m->campaign_id] ?? null;
+            $m->template_name = $templates[$m->template_id] ?? null;
+        });
 
         return ApiResponse::ok(array_map(fn ($m) => $this->row($m), $page->items()), [
-            'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total(), 'per_page' => 50,
+            'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => min($total, self::COUNT_CAP), 'per_page' => 50,
+            'total_capped' => $capped,
         ]);
     }
 
@@ -60,19 +80,24 @@ class MessageController extends Controller
     public function export(Request $request, AuditLogger $audit): StreamedResponse
     {
         $f = $this->filters($request);
-        $q = $this->query($f)->select('m.id', 'm.created_at', 'm.direction', 'm.purpose', 'm.transport', 'm.message_type', 'm.status',
-            'm.error_code', 'm.error_message', 'm.delivered_at', 'm.read_at', 'k.name as campaign_name', 'c.name as contact_name', 'c.phone_e164', 't.name as template_name');
+        $q = $this->query($f, joins: false)->select('m.id', 'm.created_at', 'm.direction', 'm.purpose', 'm.transport', 'm.message_type', 'm.status',
+            'm.error_code', 'm.error_message', 'm.delivered_at', 'm.read_at', 'm.campaign_id', 'm.contact_id', 'm.template_id');
         $audit->log('messages.exported', 'Message', metadata: ['filters' => $f, 'count' => (clone $q)->count()]);
 
         return Csv::download('messages-'.now()->format('Ymd-His').'.csv', [
             'time_utc', 'direction', 'purpose', 'phone', 'name', 'campaign', 'template', 'type', 'status', 'delivered_utc', 'read_utc', 'error_code', 'error', 'mock',
         ], function ($write) use ($q) {
-            $q->orderBy('m.id')->chunk(2000, function ($rows) use ($write) {
+            $campaigns = DB::table('campaigns')->pluck('name', 'id');
+            $templates = DB::table('whatsapp_templates')->pluck('name', 'id');
+            // Keyset pagination on the primary key: constant cost per chunk, even at millions of rows.
+            $q->chunkById(2000, function ($rows) use ($write, $campaigns, $templates) {
+                $contacts = DB::table('contacts')->whereIn('id', $rows->pluck('contact_id')->unique())->get(['id', 'name', 'phone_e164'])->keyBy('id');
                 foreach ($rows as $m) {
-                    $write([$m->created_at, $m->direction, $m->purpose, $m->phone_e164, $m->contact_name, $m->campaign_name, $m->template_name,
+                    $c = $contacts[$m->contact_id] ?? null;
+                    $write([$m->created_at, $m->direction, $m->purpose, $c?->phone_e164, $c?->name, $campaigns[$m->campaign_id] ?? null, $templates[$m->template_id] ?? null,
                         $m->message_type, $m->status, $m->delivered_at, $m->read_at, $m->error_code, $m->error_message, $m->transport === 'mock' ? 'yes' : 'no']);
                 }
-            });
+            }, 'm.id', 'id');
         });
     }
 
@@ -91,12 +116,12 @@ class MessageController extends Controller
         ]);
     }
 
-    private function query(array $f): Builder
+    private function query(array $f, bool $joins = true): Builder
     {
         return DB::table('messages as m')
-            ->join('contacts as c', 'c.id', '=', 'm.contact_id')
-            ->leftJoin('campaigns as k', 'k.id', '=', 'm.campaign_id')
-            ->leftJoin('whatsapp_templates as t', 't.id', '=', 'm.template_id')
+            ->when($joins, fn ($q) => $q->join('contacts as c', 'c.id', '=', 'm.contact_id')
+                ->leftJoin('campaigns as k', 'k.id', '=', 'm.campaign_id')
+                ->leftJoin('whatsapp_templates as t', 't.id', '=', 'm.template_id'))
             ->when($f['direction'] ?? null, fn ($q, $v) => $q->where('m.direction', $v))
             ->when($f['purpose'] ?? null, fn ($q, $v) => $q->where('m.purpose', $v))
             ->when($f['status'] ?? null, fn ($q, $v) => $q->where('m.status', $v))
@@ -106,10 +131,13 @@ class MessageController extends Controller
             ->when($f['from'] ?? null, fn ($q, $v) => $q->where('m.created_at', '>=', Carbon::parse($v)->startOfDay()))
             ->when($f['to'] ?? null, fn ($q, $v) => $q->where('m.created_at', '<=', Carbon::parse($v)->endOfDay()))
             ->when($f['q'] ?? null, function ($q, $t) {
+                // Find matching contacts first (small table), then their messages by index.
                 $like = '%'.addcslashes($t, '%_\\').'%';
                 $digits = preg_replace('/\D/', '', $t);
-                $q->where(fn ($w) => $w->where('c.name', 'like', $like)->orWhere('m.whatsapp_message_id', $t)
-                    ->when(strlen($digits) >= 4, fn ($w) => $w->orWhere('c.phone_e164', 'like', '%'.$digits.'%')));
+                $ids = DB::table('contacts')->where(fn ($w) => $w->where('name', 'like', $like)
+                    ->when(strlen($digits) >= 4, fn ($w) => $w->orWhere('phone_e164', 'like', '%'.$digits.'%')))
+                    ->limit(1000)->pluck('id')->all();
+                $q->where(fn ($w) => $w->whereIn('m.contact_id', $ids ?: [0])->orWhere('m.whatsapp_message_id', $t));
             });
     }
 

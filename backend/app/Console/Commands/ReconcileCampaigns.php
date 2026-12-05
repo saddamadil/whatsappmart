@@ -11,6 +11,7 @@ use App\Models\Campaign;
 use App\Services\Campaigns\CampaignService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 
 /**
  * Safety net, run every five minutes by the scheduler:
@@ -63,8 +64,14 @@ class ReconcileCampaigns extends Command
             ->where('updated_at', '<', now()->subMinutes(15))->pluck('id')
             ->each(fn ($id) => PrepareCampaignJob::dispatch($id));
 
+        // "processing" for 10 minutes means the worker died mid-event. "pending" events are normally
+        // just waiting their turn, so they are retried only when the webhooks queue is empty (their
+        // jobs were lost, e.g. Redis restarted); otherwise a backlog would be queued twice.
         $webhooks = 0;
-        DB::table('whatsapp_webhook_events')->whereIn('processing_status', ['pending', 'processing'])
+        $queueEmpty = (int) Redis::connection()->llen('queues:webhooks') === 0;
+        DB::table('whatsapp_webhook_events')
+            ->where(fn ($q) => $q->where('processing_status', 'processing')
+                ->when($queueEmpty, fn ($q) => $q->orWhere('processing_status', 'pending')))
             ->where('created_at', '<', now()->subMinutes(10))->where('attempts', '<', 5)
             ->orderBy('id')->limit(5000)->pluck('id')
             ->each(function ($id) use (&$webhooks) {

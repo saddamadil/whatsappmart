@@ -29,3 +29,6 @@ Schedule::call(fn () => Campaign::whereNotNull('completed_at')->where('completed
     ->orWhere(fn ($q) => $q->whereNotNull('cancelled_at')->where('cancelled_at', '>=', now()->subDays(3)))
     ->pluck('id')->each(fn ($id) => GenerateCampaignReportJob::dispatch($id)))
     ->name('campaigns:refresh-reports')->dailyAt('02:17')->withoutOverlapping();
+
+// Health checks with alerts (ALERT_EMAIL / ALERT_WEBHOOK_URL) when something starts failing or recovers.
+Schedule::command('system:check')->everyFiveMinutes()->withoutOverlapping();

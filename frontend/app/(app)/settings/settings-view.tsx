@@ -1,5 +1,6 @@
 "use client";
 
+import { SystemHealth } from "@/components/system-health";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { useLogout, useMe } from "@/hooks/use-auth";
@@ -11,6 +12,8 @@ export function SettingsView() {
 
   return (
     <div className="max-w-3xl space-y-5">
+      <SystemHealth />
+
       <Panel>
         <PanelHeader title="Administrator" description="This workspace has one administrator. The account is managed on the server." />
         <dl className="divide-y divide-line text-sm">

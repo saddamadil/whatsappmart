@@ -9,7 +9,7 @@ The work is built in the six phases from the specification, in order. Each phase
 | 3. WhatsApp integration | Meta configuration, Cloud API client, coexistence check, encrypted credentials, template sync, webhooks, connection test | **Done** (4 Dec 2026) |
 | 4. Campaign engine | Segment builder, 4-step wizard, personalization, validation, audience snapshot, manual launch, queues, rate limiting, pause/resume/cancel | **Done** (5 Dec 2026) |
 | 5. Reporting and inbox | Message history, delivery events, read receipts, failures, conversations, analytics, exports | **Done** (5 Dec 2026) |
-| 6. Production | Security audit, load tests (100k contacts, webhook bursts), tuning, VPS deployment, SSL, monitoring, backup/restore drill, final report | Next |
+| 6. Production | Security audit, load tests (100k contacts, webhook bursts), tuning, VPS deployment, SSL, monitoring, backup/restore drill, final report | **Done** (5 Dec 2026); VPS deployment is verified by you on first deploy (FINAL_REPORT.md) |
 
 ## Phase 1 task list
 
@@ -78,7 +78,7 @@ The work is built in the six phases from the specification, in order. Each phase
 5. Live updates: decided against Reverb. The inbox refreshes every 4 to 5 seconds and the campaign monitor every 3, which is enough for one administrator (see ARCHITECTURE.md).
 6. Tests: report queries on 100,000 messages, inbox window rules, reply sending with mocked HTTP.
 
-## Phase 6 plan (next)
+## Phase 6 plan (done; results in PROGRESS.md, SECURITY.md, LOAD_TEST.md, FINAL_REPORT.md)
 
 1. Security review: dependency audit (composer audit, npm audit), headers and CSP check, session and CSRF settings, rate limits, file upload limits, secrets handling, least-privilege MySQL users, Horizon dashboard access.
 2. Load tests on the full Docker stack: 100,000-contact campaign end to end in mock mode, webhook bursts at Meta's peak rates, report queries on 1,000,000 messages; tune worker counts, PHP-FPM and MySQL buffers from the results.

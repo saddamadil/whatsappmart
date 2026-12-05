@@ -28,4 +28,7 @@ sha256sum "$DIR/db-$STAMP.sql.gz" "$DIR/storage-$STAMP.tar.gz" > "$DIR/checksums
 echo "==> Removing backups older than $KEEP days"
 find "$DIR" -type f \( -name 'db-*.sql.gz' -o -name 'storage-*.tar.gz' -o -name 'checksums-*.sha256' \) -mtime +"$KEEP" -delete
 
+# Tell the application, so Settings > System health and the alerts know the last good backup.
+docker compose exec -T backend php artisan system:backup-done >/dev/null || echo "Note: could not record the backup time in the app." >&2
+
 echo "Backup complete: $STAMP"

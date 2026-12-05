@@ -2,7 +2,7 @@
 
 A private tool for one administrator. It runs manually launched, segmented WhatsApp campaigns to 50,000 to 100,000+ contacts, sent only through the official Meta WhatsApp Cloud API. It has no client sign-up, tenants, billing or resale features.
 
-**Status: Phases 1 to 5 (Foundation, Contact CRM, WhatsApp integration, Campaign engine, Reporting and inbox) are complete and tested.** Phase 6 (production hardening) follows the plan in `docs/IMPLEMENTATION_PLAN.md`. Screens for later phases say so plainly ("Not built yet") instead of pretending to work.
+**Status: all six phases are complete and tested** (148 automated tests; a 101,715-recipient load test with simulated Meta webhooks). Two things can only be proven on your server: the Docker stack on the VPS and live calls to Meta. `docs/FINAL_REPORT.md` has the status against the specification and a first-deploy checklist that verifies both.
 
 ## Stack
 
@@ -38,7 +38,7 @@ whatsapp-marketing-engine/
 │   │   └── Support/ApiResponse.php Consistent JSON envelope
 │   ├── config/horizon.php          One supervisor per queue; campaign and webhook pools separated
 │   ├── config/whatsapp.php         Graph version, app secret, US marketing rule, opt-out keywords
-│   ├── database/migrations/        21 reversible migrations
+│   ├── database/migrations/        22 reversible migrations
 │   ├── routes/api.php              /api/v1
 │   └── tests/                      Feature + Unit (run on MySQL)
 ├── frontend/                       Next.js admin dashboard
@@ -91,7 +91,12 @@ whatsapp-marketing-engine/
 |---|---|
 | `docs/ARCHITECTURE.md` | Architecture assessment, platform facts, components, risks |
 | `docs/ER_DIAGRAM.md` | Database ER diagram, delete rules, additions to the spec |
-| `docs/IMPLEMENTATION_PLAN.md` | Phases and the Phase 1 / Phase 2 task lists |
-| `docs/PROGRESS.md` | What was built and verified, and what could not be verified |
+| `docs/IMPLEMENTATION_PLAN.md` | The six phases and each phase's plan |
+| `docs/FINAL_REPORT.md` | Status against the spec's definition of done, deliverables, limitations, first-deploy checklist |
+| `docs/ADMIN_GUIDE.md` | Daily use: contacts, segments, campaigns, inbox, reports, statuses, Meta error codes |
+| `docs/RUNBOOK.md` | Alerts and what to do about them, everyday commands, recovery |
+| `docs/SECURITY.md` | Security review against spec section 15, dependency audit, fixes |
+| `docs/LOAD_TEST.md` | Load test method, results, fixes and server sizing |
+| `docs/PROGRESS.md` | What was built and verified in each phase, and what could not be verified |
 | `docs/DEPLOYMENT.md` | Ubuntu VPS guide: firewall, Docker, SSL, backups, restore, updates |
 | `docs/openapi.yaml` | API reference (OpenAPI 3.1) |

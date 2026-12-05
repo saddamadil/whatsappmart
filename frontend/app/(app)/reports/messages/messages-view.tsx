@@ -98,13 +98,14 @@ export function MessagesView() {
         ) : list.data ? (
           <p className="px-4 py-3 text-[13px] text-muted">{formatNumber(list.data.meta.total)} messages</p>
         ) : null}
+        {list.data?.meta.total_capped ? <p className="px-4 pb-3 text-2xs text-muted">More than 10,000 messages match. Narrow by date, type or status to see them all.</p> : null}
       </Panel>
       <MessageDialog id={openId} onClose={() => setOpenId(null)} />
       <PasswordExportDialog
         open={exporting}
         onOpenChange={setExporting}
         title="Export message history"
-        description={`${formatNumber(list.data?.meta.total ?? 0)} messages matching the current filters will be downloaded as CSV. The file contains phone numbers; exports are recorded in the audit log.`}
+        description={`${list.data?.meta.total_capped ? "More than 10,000" : formatNumber(list.data?.meta.total ?? 0)} messages matching the current filters will be downloaded as CSV. The file contains phone numbers; exports are recorded in the audit log.`}
         url={reportsService.messagesExportUrl(filters)}
       />
     </div>

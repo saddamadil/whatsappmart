@@ -1466,6 +1466,18 @@ paths:
           description: CSV file
         '423':
           description: Password confirmation required
+  /system/status:
+    get:
+      summary: Last health check results (database, Redis, workers, queues, failed jobs, webhooks, WhatsApp number, campaigns, disk, backups) and whether alerts are configured.
+      responses:
+        '200':
+          description: OK
+  /system/check:
+    post:
+      summary: Run the health checks now (also run every 5 minutes by the scheduler). Sends alerts on changes.
+      responses:
+        '200':
+          description: OK
   /webhooks/whatsapp:
     servers:
     - url: /

@@ -236,6 +236,27 @@ class CampaignSendingTest extends CampaignTestCase
         $this->assertSame(CampaignStatus::Failed, Campaign::find($id)->status);
     }
 
+    public function test_a_message_meta_accepted_is_never_shown_as_unsent_when_saving_fails(): void
+    {
+        Queue::fake([SendWhatsAppMessageJob::class]);
+        $this->fakeSend(fn () => Http::response(['messages' => [['id' => 'wamid.ALREADY']]]));
+        $g = $this->group('G', $this->contacts(1));
+        [$id] = $this->readyCampaign(['group_ids' => [$g]]);
+        $this->launch($id, 1);
+        // Force the save to fail: another message already uses this id.
+        DB::table('messages')->insert(['contact_id' => DB::table('contacts')->value('id'), 'whatsapp_message_id' => 'wamid.ALREADY', 'message_type' => 'text', 'direction' => 'outbound', 'status' => 'sent', 'created_at' => now(), 'updated_at' => now()]);
+        $this->runSendJobs($id);
+
+        $row = DB::table('campaign_recipients')->where('campaign_id', $id)->first();
+        $this->assertSame('submitted', $row->status);
+        $this->assertSame('save_failed', $row->error_code);
+        $this->assertStringContainsString('wamid.ALREADY', $row->error_message);
+        $this->assertSame(1, Campaign::find($id)->submitted_count);
+        $this->assertCount(1, $this->sent); // and never re-sent
+        $this->runSendJobs($id);
+        $this->assertCount(1, $this->sent);
+    }
+
     public function test_reconcile_retries_stuck_webhook_events(): void
     {
         $id = DB::table('whatsapp_webhook_events')->insertGetId([

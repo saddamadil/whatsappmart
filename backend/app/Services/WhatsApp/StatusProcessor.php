@@ -26,7 +26,8 @@ class StatusProcessor
         }
         $at = isset($s['timestamp']) ? Carbon::createFromTimestamp((int) $s['timestamp']) : now();
 
-        return DB::transaction(function () use ($wamid, $new, $at, $s) {
+        $counters = null;
+        $found = DB::transaction(function () use ($wamid, $new, $at, $s, &$counters) {
             $message = Message::where('whatsapp_message_id', $wamid)->lockForUpdate()->first();
             if (! $message) {
                 return false;
@@ -82,17 +83,24 @@ class StatusProcessor
             }
 
             if ($transition && $message->campaign_id) {
-                $this->campaignCounters($message->campaign_id, $old, $transition);
                 DB::table('campaign_recipients')->where('message_id', $message->id)->update([
                     'status' => $transition === 'sent' ? 'submitted' : $transition,
                     'error_code' => $changes['error_code'] ?? DB::raw('error_code'),
                     'error_message' => $changes['error_message'] ?? DB::raw('error_message'),
                     'updated_at' => now(),
                 ]);
+                $counters = [$message->campaign_id, $old, $transition];
             }
 
             return true;
-        });
+        }, 3);
+
+        // Campaign counters after commit, never inside the transaction: see SendWhatsAppMessageJob::bump().
+        if ($counters) {
+            $this->campaignCounters(...$counters);
+        }
+
+        return $found;
     }
 
     private function campaignCounters(int $campaignId, string $old, string $new): void

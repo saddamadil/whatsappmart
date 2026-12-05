@@ -108,11 +108,12 @@ class ReportService
         $m = DB::table('messages')->where('campaign_id', $c->id)
             ->selectRaw("COUNT(*) as submitted, SUM(delivered_at IS NOT NULL) as delivered, SUM(read_at IS NOT NULL) as read_count, SUM(status = 'failed') as failed")->first();
         $r = DB::table('campaign_recipients')->where('campaign_id', $c->id)
-            ->selectRaw("SUM(status = 'skipped') as skipped, SUM(status = 'failed' AND message_id IS NULL) as not_sent, SUM(replied_at IS NOT NULL) as replied, SUM(status = 'cancelled') as cancelled, COUNT(*) as total")->first();
+            ->selectRaw("SUM(status = 'skipped') as skipped, SUM(status = 'failed' AND message_id IS NULL) as not_sent, SUM(replied_at IS NOT NULL) as replied, SUM(status = 'cancelled') as cancelled, SUM(error_code = 'save_failed') as unsaved, COUNT(*) as total")->first();
 
         $report = [
             'snapshot' => (int) $r->total, 'skipped' => (int) $r->skipped, 'cancelled' => (int) $r->cancelled,
-            'submitted' => (int) $m->submitted, 'delivered' => (int) $m->delivered, 'read' => (int) $m->read_count,
+            // Accepted by Meta: saved messages, plus any whose save failed after Meta accepted them.
+            'submitted' => (int) $m->submitted + (int) $r->unsaved, 'delivered' => (int) $m->delivered, 'read' => (int) $m->read_count,
             'failed_after_submit' => (int) $m->failed, 'not_sent' => (int) $r->not_sent, 'replied' => (int) $r->replied,
             'opt_outs' => (int) $c->opt_out_count,
         ];
