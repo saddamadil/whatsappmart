@@ -62,9 +62,12 @@ class InboundProcessor
             ]);
             $contact->forceFill(['last_interaction_at' => $at])->save();
 
-            $this->attributeReply($contact->id, $at);
+            $isOptOut = $optOutText !== null && $this->isOptOut($optOutText);
+            if (! $isOptOut) {
+                $this->attributeReply($contact->id, $at); // an opt-out is counted as an opt-out, not as a reply
+            }
 
-            return [$contact, $optOutText !== null && $this->isOptOut($optOutText)];
+            return [$contact, $isOptOut];
         });
 
         if ($optOut && ! ($contact->consent_status === ConsentStatus::OptedOut && DB::table('suppression_list')->where('phone_e164', $contact->phone_e164)->exists())) {

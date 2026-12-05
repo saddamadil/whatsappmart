@@ -74,6 +74,13 @@ class StatusProcessor
                 $message->forceFill($changes)->save();
             }
 
+            if ($transition && $message->purpose === 'inbox') {
+                // Inbox replies show their ticks in the conversation thread.
+                DB::table('conversation_messages')->where('whatsapp_message_id', $wamid)->update([
+                    'status' => $transition, 'error_message' => $changes['error_message'] ?? null,
+                ]);
+            }
+
             if ($transition && $message->campaign_id) {
                 $this->campaignCounters($message->campaign_id, $old, $transition);
                 DB::table('campaign_recipients')->where('message_id', $message->id)->update([

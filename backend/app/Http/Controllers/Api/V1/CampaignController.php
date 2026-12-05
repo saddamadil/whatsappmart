@@ -17,11 +17,13 @@ use App\Services\Campaigns\Personalizer;
 use App\Services\Campaigns\SendLimiter;
 use App\Services\WhatsApp\TemplateMessageBuilder;
 use App\Support\ApiResponse;
+use App\Support\Csv;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CampaignController extends Controller
 {
@@ -303,6 +305,29 @@ class CampaignController extends Controller
         ]), $page->items());
 
         return ApiResponse::ok($items, ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total(), 'per_page' => 25]);
+    }
+
+    /** Recipients and outcomes as CSV. Contains phone numbers: password re-confirmation required, audited. */
+    public function export(Campaign $campaign): StreamedResponse
+    {
+        $this->audit->log('campaign.exported', $campaign, metadata: ['recipients' => $campaign->recipients()->count()]);
+        $labels = AudienceBuilder::REASONS + ['missing_variable' => 'Missing personalization value'];
+        $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($campaign->name)), '-') ?: 'campaign';
+
+        return Csv::download("campaign-{$campaign->id}-{$slug}.csv", [
+            'phone', 'name', 'status', 'left_out_reason', 'sent_utc', 'delivered_utc', 'read_utc', 'replied_utc', 'error_code', 'error', 'attempts',
+        ], function ($write) use ($campaign, $labels) {
+            DB::table('campaign_recipients as r')->join('contacts as c', 'c.id', '=', 'r.contact_id')
+                ->leftJoin('messages as m', 'm.id', '=', 'r.message_id')
+                ->where('r.campaign_id', $campaign->id)
+                ->select('r.id', 'r.phone_e164', 'c.name', 'r.status', 'r.skip_reason', 'r.submitted_at', 'm.delivered_at', 'm.read_at', 'r.replied_at', 'r.error_code', 'r.error_message', 'r.attempts')
+                ->chunkById(2000, function ($rows) use ($write, $labels) {
+                    foreach ($rows as $r) {
+                        $write([$r->phone_e164, $r->name, $r->status, $r->skip_reason ? ($labels[$r->skip_reason] ?? $r->skip_reason) : '',
+                            $r->submitted_at, $r->delivered_at, $r->read_at, $r->replied_at, $r->error_code, $r->error_message, $r->attempts]);
+                    }
+                }, 'r.id', 'id');
+        });
     }
 
     // ------------------------------------------------------------------------

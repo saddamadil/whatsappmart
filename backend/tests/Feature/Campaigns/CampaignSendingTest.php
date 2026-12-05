@@ -236,6 +236,16 @@ class CampaignSendingTest extends CampaignTestCase
         $this->assertSame(CampaignStatus::Failed, Campaign::find($id)->status);
     }
 
+    public function test_reconcile_retries_stuck_webhook_events(): void
+    {
+        $id = DB::table('whatsapp_webhook_events')->insertGetId([
+            'event_hash' => str_repeat('a', 64), 'event_type' => 'messages', 'processing_status' => 'processing', 'attempts' => 1,
+            'payload_json' => json_encode(['object' => 'whatsapp_business_account', 'entry' => []]), 'created_at' => now()->subHour(),
+        ]);
+        $this->artisan('campaigns:reconcile')->assertSuccessful();
+        $this->assertSame('ignored', DB::table('whatsapp_webhook_events')->where('id', $id)->value('processing_status'));
+    }
+
     public function test_snapshot_of_twenty_thousand_contacts(): void
     {
         Bus::fake([CreateRecipientBatchJob::class]);

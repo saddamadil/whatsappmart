@@ -4,6 +4,7 @@ namespace App\Services\Campaigns;
 
 use App\Enums\CampaignStatus;
 use App\Jobs\CreateRecipientBatchJob;
+use App\Jobs\GenerateCampaignReportJob;
 use App\Jobs\PrepareCampaignJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
@@ -267,7 +268,10 @@ class CampaignService
             }
             $cancelled = $c->recipients()->whereIn('status', ['pending', 'queued'])->update(['status' => 'cancelled', 'updated_at' => now()]);
 
-            return $this->transition($c, CampaignStatus::Cancelled, ['cancelled_at' => now()], ['recipients_cancelled' => $cancelled]);
+            $this->transition($c, CampaignStatus::Cancelled, ['cancelled_at' => now()], ['recipients_cancelled' => $cancelled]);
+            GenerateCampaignReportJob::dispatch($c->id)->afterCommit();
+
+            return $c;
         });
     }
 
@@ -291,6 +295,7 @@ class CampaignService
                 default => CampaignStatus::Completed,
             };
             $this->transition($c, $to, ['completed_at' => now()], ['submitted' => $submitted, 'failed_before_meta' => $sendFailed]);
+            GenerateCampaignReportJob::dispatch($c->id)->afterCommit();
         });
     }
 

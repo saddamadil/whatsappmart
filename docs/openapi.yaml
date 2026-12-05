@@ -1317,6 +1317,155 @@ paths:
       responses:
         '200':
           description: OK
+  /conversations:
+    get:
+      summary: Inbox conversations, newest first, 30 per page, with counts (open, closed, unread).
+      parameters:
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum: [open, closed, all]
+      - in: query
+        name: unread
+        schema:
+          type: string
+          enum: ['0', '1']
+      - in: query
+        name: q
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+  /conversations/{conversation}:
+    parameters:
+    - in: path
+      name: conversation
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: Thread (latest 100 messages, including campaign and test templates sent to the contact), window state and contact. Marks the conversation read.
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Mark done (closed) or reopen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [open, closed]
+      responses:
+        '200':
+          description: OK
+  /conversations/{conversation}/reply:
+    parameters:
+    - in: path
+      name: conversation
+      required: true
+      schema:
+        type: integer
+    post:
+      summary: Reply. text is allowed only within 24 hours of the customer's last message; otherwise send template_id with values. No template to opted-out or suppressed contacts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  maxLength: 4096
+                template_id:
+                  type: integer
+                values:
+                  type: object
+      responses:
+        '201':
+          description: Accepted by Meta (or the mock transport)
+        '422':
+          description: Window closed, opted out, missing template values, or Meta refused (explained)
+  /messages:
+    get:
+      summary: Message history, 50 per page. Filters direction, purpose, status, transport, campaign_id, contact_id, from, to, q.
+      responses:
+        '200':
+          description: OK
+  /messages/{message}:
+    parameters:
+    - in: path
+      name: message
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: One message with content, pricing and its delivery event timeline.
+      responses:
+        '200':
+          description: OK
+  /messages/export:
+    get:
+      summary: Message history as CSV (same filters). Requires password confirmation within 10 minutes; audited.
+      responses:
+        '200':
+          description: CSV file
+        '423':
+          description: Password confirmation required
+  /reports/overview:
+    get:
+      summary: Totals and rates (delivered, read, failed), replies, opt-outs, daily series, failures by error code, campaign comparison. Mock runs excluded unless include_mock=1.
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: include_mock
+        schema:
+          type: string
+          enum: ['0', '1']
+      responses:
+        '200':
+          description: OK
+        '422':
+          description: Invalid range (more than one year, or to before from)
+  /reports/export:
+    get:
+      summary: Campaign comparison as CSV (aggregates only, no personal data).
+      responses:
+        '200':
+          description: CSV file
+  /dashboard/campaign-performance:
+    get:
+      summary: The five most recent launched campaigns with rates (mock runs left out).
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/export:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    get:
+      summary: Recipients with status, timestamps and errors as CSV. Requires password confirmation within 10 minutes; audited.
+      responses:
+        '200':
+          description: CSV file
+        '423':
+          description: Password confirmation required
   /webhooks/whatsapp:
     servers:
     - url: /

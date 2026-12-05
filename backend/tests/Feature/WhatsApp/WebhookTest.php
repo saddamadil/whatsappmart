@@ -224,8 +224,8 @@ class WebhookTest extends WhatsAppTestCase
 
         $c = DB::table('campaigns')->find($campaignId);
         $this->assertSame(1, $c->opt_out_count);
-        $this->assertSame(1, $c->reply_count, 'the reply is attributed too');
-        $this->assertNotNull(DB::table('campaign_recipients')->value('replied_at'));
+        $this->assertSame(0, $c->reply_count, 'an opt-out is counted as an opt-out, not as a reply');
+        $this->assertNull(DB::table('campaign_recipients')->value('replied_at'));
         $this->assertDatabaseHas('suppression_list', ['phone_e164' => '+212612345678']);
     }
 

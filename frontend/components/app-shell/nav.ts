@@ -26,10 +26,10 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/campaigns", label: "Campaigns", icon: "bi-send" },
       { href: "/templates", label: "Templates", icon: "bi-file-earmark-text" },
-      { href: "/inbox", label: "Inbox", icon: "bi-chat-left-text", phase: 5 },
+      { href: "/inbox", label: "Inbox", icon: "bi-chat-left-text" },
     ],
   },
-  { label: "Results", items: [{ href: "/reports", label: "Reports", icon: "bi-bar-chart-line", phase: 5 }] },
+  { label: "Results", items: [{ href: "/reports", label: "Reports", icon: "bi-bar-chart-line" }] },
   {
     label: "Setup",
     items: [

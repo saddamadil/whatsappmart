@@ -8,8 +8,8 @@ The work is built in the six phases from the specification, in order. Each phase
 | 2. Contact CRM | Import (CSV/XLSX), phone normalization, duplicates, groups, tags, custom fields, consent, suppression, search, export | **Done** (4 Dec 2026) |
 | 3. WhatsApp integration | Meta configuration, Cloud API client, coexistence check, encrypted credentials, template sync, webhooks, connection test | **Done** (4 Dec 2026) |
 | 4. Campaign engine | Segment builder, 4-step wizard, personalization, validation, audience snapshot, manual launch, queues, rate limiting, pause/resume/cancel | **Done** (5 Dec 2026) |
-| 5. Reporting and inbox | Message history, delivery events, read receipts, failures, conversations, analytics, exports, live updates (Reverb) | Next |
-| 6. Production | Security audit, load tests (100k contacts, webhook bursts), tuning, VPS deployment, SSL, monitoring, backup/restore drill, final report | Planned |
+| 5. Reporting and inbox | Message history, delivery events, read receipts, failures, conversations, analytics, exports | **Done** (5 Dec 2026) |
+| 6. Production | Security audit, load tests (100k contacts, webhook bursts), tuning, VPS deployment, SSL, monitoring, backup/restore drill, final report | Next |
 
 ## Phase 1 task list
 
@@ -69,11 +69,19 @@ The work is built in the six phases from the specification, in order. Each phase
 6. Pause, resume and cancel. Cancel stops new sends; messages already sent still receive their statuses.
 7. Tests: launch idempotency, duplicate-send protection, limiter behaviour, pause/resume/cancel, and preparation of 100,000 recipients.
 
-## Phase 5 plan (next)
+## Phase 5 plan (done; results in PROGRESS.md)
 
 1. Inbox: conversation list (unread, last message, 24-hour window state), thread view with delivery ticks, reply with text inside the window or a template outside it, assign status (open, done).
 2. Message history: `GET /messages` and `/messages/{id}` with filters (campaign, status, direction, date), event timeline from `message_events`.
 3. Reports: campaign comparison (delivered, read, reply and opt-out rates), failures by error code, trends by day, best send hour; `GenerateCampaignReportJob` on the analytics queue writes daily rollups so reports stay fast at 100,000+ messages.
 4. Exports: campaign recipients and results as CSV (password re-confirmation, like contact export).
-5. Live updates with Laravel Reverb for the inbox and campaign monitor, replacing polling where it matters.
+5. Live updates: decided against Reverb. The inbox refreshes every 4 to 5 seconds and the campaign monitor every 3, which is enough for one administrator (see ARCHITECTURE.md).
 6. Tests: report queries on 100,000 messages, inbox window rules, reply sending with mocked HTTP.
+
+## Phase 6 plan (next)
+
+1. Security review: dependency audit (composer audit, npm audit), headers and CSP check, session and CSRF settings, rate limits, file upload limits, secrets handling, least-privilege MySQL users, Horizon dashboard access.
+2. Load tests on the full Docker stack: 100,000-contact campaign end to end in mock mode, webhook bursts at Meta's peak rates, report queries on 1,000,000 messages; tune worker counts, PHP-FPM and MySQL buffers from the results.
+3. Monitoring: health endpoint checks, failed-job and queue-depth alerts, disk and backup-age checks, log rotation review.
+4. Backup and restore drill with the scripts, timed and documented.
+5. Final documentation: administrator guide (daily use), operations runbook, final status report.

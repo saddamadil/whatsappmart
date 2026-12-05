@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +9,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDashboardStats } from "@/hooks/use-dashboard";
 import { cn, formatNumber, percent } from "@/lib/utils";
+import { reportsService } from "@/services/inbox";
 import type { CapacityRow, DashboardStats } from "@/types/api";
 
 const RANGES = [
@@ -47,6 +49,8 @@ export function DashboardView() {
         />
         {isPending || !data ? <ActivitySkeleton /> : <Activity stats={data} />}
       </Panel>
+
+      <RecentCampaigns />
     </div>
   );
 }
@@ -226,6 +230,67 @@ function SetupChecklist({ stats }: { stats: DashboardStats }) {
           </li>
         ))}
       </ol>
+    </Panel>
+  );
+}
+
+function RecentCampaigns() {
+  const q = useQuery({ queryKey: ["campaign-performance"], queryFn: reportsService.campaignPerformance, refetchInterval: 30000 });
+  const pct = (v: number | null) => (v === null ? "–" : `${v}%`);
+  return (
+    <Panel className="overflow-hidden">
+      <PanelHeader
+        title="Recent campaigns"
+        description="The last five launched campaigns. Rates use messages Meta accepted."
+        actions={
+          <Link href="/reports" className="text-[13px] font-medium text-accent hover:underline">
+            All reports
+          </Link>
+        }
+      />
+      {q.isPending ? (
+        <div className="p-4">
+          <Skeleton className="h-16" />
+        </div>
+      ) : !q.data?.length ? (
+        <p className="p-4 text-[13px] text-muted">
+          No campaigns sent yet.{" "}
+          <Link href="/campaigns" className="font-medium text-accent hover:underline">
+            Create a campaign
+          </Link>
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-2xs text-muted">
+                <th className="px-4 py-2 font-medium">Campaign</th>
+                <th className="px-4 py-2 text-right font-medium">Sent</th>
+                <th className="px-4 py-2 text-right font-medium">Delivered</th>
+                <th className="px-4 py-2 text-right font-medium">Read</th>
+                <th className="px-4 py-2 text-right font-medium">Replies</th>
+                <th className="px-4 py-2 text-right font-medium">Opt-outs</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {q.data.map((c) => (
+                <tr key={c.id}>
+                  <td className="px-4 py-2">
+                    <Link href={`/campaigns/${c.id}`} className="font-medium text-ink hover:text-accent">
+                      {c.name}
+                    </Link>
+                  </td>
+                  <td className="tabular px-4 py-2 text-right">{formatNumber(c.submitted)}</td>
+                  <td className="tabular px-4 py-2 text-right">{pct(c.delivered_rate)}</td>
+                  <td className="tabular px-4 py-2 text-right">{pct(c.read_rate)}</td>
+                  <td className="tabular px-4 py-2 text-right">{formatNumber(c.replies)}</td>
+                  <td className="tabular px-4 py-2 text-right">{formatNumber(c.opt_outs)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Panel>
   );
 }

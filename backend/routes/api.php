@@ -7,10 +7,13 @@ use App\Http\Controllers\Api\V1\ContactBulkController;
 use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\ContactExportController;
 use App\Http\Controllers\Api\V1\ContactImportController;
+use App\Http\Controllers\Api\V1\ConversationController;
 use App\Http\Controllers\Api\V1\CustomFieldController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\GroupController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\MessageController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SegmentController;
 use App\Http\Controllers\Api\V1\SuppressionController;
 use App\Http\Controllers\Api\V1\TagController;
@@ -37,6 +40,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('dashboard/stats', [DashboardController::class, 'stats'])->name('dashboard.stats');
         Route::get('dashboard/usage', [DashboardController::class, 'usage'])->name('dashboard.usage');
+        Route::get('dashboard/campaign-performance', [DashboardController::class, 'campaignPerformance'])->name('dashboard.campaign-performance');
 
         // Contacts. Static paths come before {contact}.
         Route::get('contacts/export', ContactExportController::class)->middleware(RequireRecentPassword::class)->name('contacts.export');
@@ -91,7 +95,21 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('duplicate', [CampaignController::class, 'duplicate'])->name('duplicate');
             Route::get('report', [CampaignController::class, 'report'])->name('report');
             Route::get('recipients', [CampaignController::class, 'recipients'])->name('recipients');
+            Route::get('export', [CampaignController::class, 'export'])->middleware(RequireRecentPassword::class)->name('export');
         });
+
+        // Inbox (spec section 13)
+        Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');
+        Route::get('conversations/{conversation}', [ConversationController::class, 'show'])->whereNumber('conversation')->name('conversations.show');
+        Route::patch('conversations/{conversation}', [ConversationController::class, 'update'])->whereNumber('conversation')->name('conversations.update');
+        Route::post('conversations/{conversation}/reply', [ConversationController::class, 'reply'])->whereNumber('conversation')->middleware('throttle:inbox-reply')->name('conversations.reply');
+
+        // Message history and reports
+        Route::get('messages/export', [MessageController::class, 'export'])->middleware(RequireRecentPassword::class)->name('messages.export');
+        Route::get('messages', [MessageController::class, 'index'])->name('messages.index');
+        Route::get('messages/{message}', [MessageController::class, 'show'])->whereNumber('message')->name('messages.show');
+        Route::get('reports/overview', [ReportController::class, 'overview'])->name('reports.overview');
+        Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
 
         Route::get('templates', [TemplateController::class, 'index'])->name('templates.index');
         Route::post('templates/sync', [TemplateController::class, 'sync'])->name('templates.sync');

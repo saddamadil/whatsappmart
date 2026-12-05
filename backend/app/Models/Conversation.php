@@ -20,6 +20,11 @@ class Conversation extends Model
         return $this->belongsTo(Contact::class);
     }
 
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppAccount::class, 'whatsapp_account_id');
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(ConversationMessage::class);

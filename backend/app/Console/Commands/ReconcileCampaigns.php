@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\CampaignStatus;
 use App\Jobs\CreateRecipientBatchJob;
 use App\Jobs\PrepareCampaignJob;
+use App\Jobs\ProcessWebhookJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
 use App\Services\Campaigns\CampaignService;
@@ -16,7 +17,9 @@ use Illuminate\Support\Facades\DB;
  * - recipients stuck in "sending" (worker killed) are marked failed, never re-sent;
  * - queued recipients idle for 30 minutes (jobs lost, e.g. Redis restarted) are queued again;
  *   the claim in SendWhatsAppMessageJob makes any duplicate job harmless;
- * - sending campaigns with nobody left are closed, and stalled ones get their batch job back.
+ * - sending campaigns with nobody left are closed, and stalled ones get their batch job back;
+ * - webhook events left pending or processing for 10 minutes (worker killed, queue lost) are
+ *   processed again; processing is idempotent, so a repeat changes nothing.
  */
 class ReconcileCampaigns extends Command
 {
@@ -60,7 +63,16 @@ class ReconcileCampaigns extends Command
             ->where('updated_at', '<', now()->subMinutes(15))->pluck('id')
             ->each(fn ($id) => PrepareCampaignJob::dispatch($id));
 
-        $this->info("Stale sends closed: {$stale->count()}. Recipients re-queued: {$requeued}.");
+        $webhooks = 0;
+        DB::table('whatsapp_webhook_events')->whereIn('processing_status', ['pending', 'processing'])
+            ->where('created_at', '<', now()->subMinutes(10))->where('attempts', '<', 5)
+            ->orderBy('id')->limit(5000)->pluck('id')
+            ->each(function ($id) use (&$webhooks) {
+                ProcessWebhookJob::dispatch($id);
+                $webhooks++;
+            });
+
+        $this->info("Stale sends closed: {$stale->count()}. Recipients re-queued: {$requeued}. Webhook events retried: {$webhooks}.");
 
         return self::SUCCESS;
     }

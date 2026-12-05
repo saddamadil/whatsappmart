@@ -1,5 +1,48 @@
 # Development progress
 
+## 5 Dec 2026: Phase 5 (Reporting and inbox) complete
+
+**Built**
+
+- **Inbox** (spec sections 13 and 14): conversation list with open, unread and closed filters and search; a WhatsApp-style thread that also shows the campaign and test templates the contact received, with delivery ticks; mark done and reopen.
+  - Replies follow Meta's rules, enforced on the server: free text only within 24 hours of the customer's last message, an approved template otherwise (with variables and a preview).
+  - No template goes to a contact who opted out or is suppressed. A text reply inside the window is still allowed, so someone who wrote STOP can be told it worked.
+  - Meta's errors are explained in plain words, and nothing is recorded when Meta refuses a message.
+- **Message history:** every sent and received message with filters (direction, type, status, dates, search by name, number or message id), and a detail view with the content, pricing category and the timeline of delivery events from Meta.
+- **Reports:** delivery, read and failure percentages, replies and opt-outs for any date range; a daily chart; campaign comparison; failures by Meta error code. Mock runs are left out unless you tick "Include mock runs", and the screen then says so.
+- **Exports:** the campaign comparison as CSV (totals only, no personal data). Message history and a campaign's recipient list as CSV, which need your password again and are recorded in the audit log.
+- **Dashboard:** a "Recent campaigns" panel (spec endpoint `GET /dashboard/campaign-performance`).
+- **GenerateCampaignReportJob** (analytics queue) recomputes a campaign's final figures from its messages and recipients when it finishes, and daily for three days after, as late delivery and read receipts arrive. Any drift in the live counters is corrected.
+- **Behaviour change:** a "STOP" or "Stop promotions" message now counts as an opt-out only, not also as a reply, so reply rates aren't inflated by unsubscribes.
+- **Recovery:** `campaigns:reconcile` now also reprocesses webhook events left pending or processing for 10 minutes (a worker killed mid-event). Reprocessing is idempotent.
+- **Decision:** no Reverb (WebSocket server). The inbox refreshes every 4 to 5 seconds and the campaign monitor every 3, which is enough for one administrator and avoids running and securing another service.
+
+**Verified**
+
+- `php artisan test`: 140 passed (11 new). Covered:
+  - thread assembly and read state;
+  - text replies inside the window and template replies outside it;
+  - opt-out rules and Meta error handling;
+  - report totals, rates and campaign comparison;
+  - mock runs excluded from reports;
+  - final-report recomputation;
+  - all three exports, including the password requirement;
+  - message history filters and detail;
+  - the report overview on 100,000 messages in 0.39 s.
+- **End to end in mock mode:** 567 signed webhooks (statuses and customer replies) sent through nginx, all accepted and processed by Horizon.
+- **Browser walkthrough:**
+  - inbox reply (French text), the opted-out contact, the closed-window template flow;
+  - reports with and without mock runs, report CSV download;
+  - message history and detail;
+  - campaign recipient export with a wrong then correct password (32,049 rows).
+  - At 390 px wide (mobile) the inbox has no horizontal scrolling.
+
+**Not verified here**
+
+- Real WhatsApp delivery and replies. Mock mode does not send status updates for inbox replies, so their ticks stay on "sending" locally.
+
+**Next:** Phase 6, production hardening.
+
 ## 5 Dec 2026: Phase 4 (Campaign engine) complete
 
 **Built**

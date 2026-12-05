@@ -47,7 +47,7 @@ Private WhatsApp Marketing Engine: one administrator, manual segmented campaigns
 | Layer | Choice | Notes |
 |---|---|---|
 | PHP | 8.3+ (container: 8.4-fpm) | Laravel 13 requires ^8.3 |
-| Backend | Laravel 13.x, Sanctum 4.x, Horizon 5.x | Reverb is deferred to Phase 5, where live inbox updates need it |
+| Backend | Laravel 13.x, Sanctum 4.x, Horizon 5.x | Reverb not used: for one administrator, the inbox and campaign screens refresh every 3 to 5 seconds, which avoids running and securing a separate WebSocket server. The spec asks for Reverb only "where real-time updates are needed". |
 | Frontend | Next.js (App Router) + React + TypeScript, Tailwind CSS, shadcn/ui, Recharts, React Hook Form, Zod, TanStack Query | TanStack Query adds server-state caching and polling. It is not in the spec but is standard with this stack. |
 | Database | MySQL 8.4 LTS | utf8mb4, InnoDB, strict mode |
 | Cache and queues | Redis 7 with AOF persistence | |

@@ -10,12 +10,14 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Select } from "@/components/ui/field";
 import { Pagination } from "@/components/ui/pagination";
+import { PasswordExportDialog } from "@/components/ui/password-export";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyRow, Table, Td, Th } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
 import { cn, formatDateTime, formatNumber } from "@/lib/utils";
 import { campaignsService } from "@/services/campaigns";
+import { reportsService } from "@/services/inbox";
 import type { CampaignDetail } from "@/types/campaigns";
 
 const RECIPIENT_STATUS: Record<string, string> = {
@@ -41,6 +43,7 @@ export function CampaignMonitor({ campaign }: { campaign: CampaignDetail }) {
   });
   const [confirm, setConfirm] = useState<"pause" | "cancel" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const act = async (fn: () => Promise<CampaignDetail>, done: string) => {
     setBusy(true);
@@ -96,6 +99,9 @@ export function CampaignMonitor({ campaign }: { campaign: CampaignDetail }) {
                 Cancel campaign
               </Button>
             ) : null}
+            <Button variant="ghost" size="sm" onClick={() => setExporting(true)}>
+              <i className="bi bi-download" aria-hidden /> Export
+            </Button>
             <Button
               variant="ghost"
               size="sm"
@@ -210,6 +216,13 @@ export function CampaignMonitor({ campaign }: { campaign: CampaignDetail }) {
         body={`No new messages will be sent. The ${formatNumber(c.submitted)} already sent keep receiving delivery and read updates. This can't be undone; duplicate the campaign to send again.`}
         confirmLabel="Cancel campaign"
         onConfirm={() => act(() => campaignsService.cancel(campaign.id), "Campaign cancelled.")}
+      />
+      <PasswordExportDialog
+        open={exporting}
+        onOpenChange={setExporting}
+        title="Export recipients"
+        description={`Every recipient of "${campaign.name}" with status, timestamps and errors, as CSV. The file contains phone numbers; exports are recorded in the audit log.`}
+        url={reportsService.campaignExportUrl(campaign.id)}
       />
       <p className="text-2xs text-muted">
         Delivery, read and reply counts keep updating after sending finishes, as Meta reports them.{" "}

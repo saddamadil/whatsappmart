@@ -20,6 +20,8 @@ class Campaign extends Model
             'media_json' => 'array',
             'validation_json' => 'array',
             'validated_at' => 'datetime',
+            'report_json' => 'array',
+            'report_generated_at' => 'datetime',
             'is_mock' => 'boolean',
             'scheduled_at' => 'datetime',
             'audience_snapshot_at' => 'datetime',

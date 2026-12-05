@@ -1,7 +1,9 @@
 <?php
 
+use App\Jobs\GenerateCampaignReportJob;
 use App\Jobs\RefreshWhatsAppAccountJob;
 use App\Jobs\SyncTemplatesJob;
+use App\Models\Campaign;
 use App\Models\WhatsAppAccount;
 use Illuminate\Support\Facades\Schedule;
 
@@ -21,3 +23,9 @@ Schedule::command('horizon:snapshot')->everyFiveMinutes();
 
 // Campaign safety net: closes interrupted sends, re-queues lost jobs, finishes completed campaigns.
 Schedule::command('campaigns:reconcile')->everyFiveMinutes()->withoutOverlapping();
+
+// Delivery and read receipts keep arriving after a campaign ends: refresh final figures daily for 3 days.
+Schedule::call(fn () => Campaign::whereNotNull('completed_at')->where('completed_at', '>=', now()->subDays(3))
+    ->orWhere(fn ($q) => $q->whereNotNull('cancelled_at')->where('cancelled_at', '>=', now()->subDays(3)))
+    ->pluck('id')->each(fn ($id) => GenerateCampaignReportJob::dispatch($id)))
+    ->name('campaigns:refresh-reports')->dailyAt('02:17')->withoutOverlapping();

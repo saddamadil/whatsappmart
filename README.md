@@ -2,7 +2,7 @@
 
 A private tool for one administrator. It runs manually launched, segmented WhatsApp campaigns to 50,000 to 100,000+ contacts, sent only through the official Meta WhatsApp Cloud API. It has no client sign-up, tenants, billing or resale features.
 
-**Status: Phases 1 (Foundation), 2 (Contact CRM), 3 (WhatsApp integration) and 4 (Campaign engine) are complete and tested.** Phases 5 and 6 follow the plan in `docs/IMPLEMENTATION_PLAN.md`. Screens for later phases say so plainly ("Not built yet") instead of pretending to work.
+**Status: Phases 1 to 5 (Foundation, Contact CRM, WhatsApp integration, Campaign engine, Reporting and inbox) are complete and tested.** Phase 6 (production hardening) follows the plan in `docs/IMPLEMENTATION_PLAN.md`. Screens for later phases say so plainly ("Not built yet") instead of pretending to work.
 
 ## Stack
 
@@ -29,15 +29,16 @@ whatsapp-marketing-engine/
 │   │   ├── Models/                 24 Eloquent models
 │   │   ├── Jobs/                   ImportContactsJob, ProcessWebhookJob, UpdateMessageStatusJob,
 │   │   │                           RefreshWhatsAppAccountJob, SyncTemplatesJob, PrepareCampaignJob,
-│   │   │                           CreateRecipientBatchJob, SendWhatsAppMessageJob
+│   │   │                           CreateRecipientBatchJob, SendWhatsAppMessageJob, GenerateCampaignReportJob
 │   │   ├── Services/               Audit, Analytics, Contacts (phone normalizer, consent, import,
 │   │   │                           spreadsheet reader, filters), WhatsApp (Graph client, mock transport,
 │   │   │                           template builder, account manager, webhook processors), Segmentation (rule
-│   │   │                           compiler), Campaigns (audience, personalization, send limiter, lifecycle)
+│   │   │                           compiler), Campaigns (audience, personalization, send limiter, lifecycle),
+│   │   │                           Inbox (replies within Meta's rules), Analytics (reports)
 │   │   └── Support/ApiResponse.php Consistent JSON envelope
 │   ├── config/horizon.php          One supervisor per queue; campaign and webhook pools separated
 │   ├── config/whatsapp.php         Graph version, app secret, US marketing rule, opt-out keywords
-│   ├── database/migrations/        20 reversible migrations
+│   ├── database/migrations/        21 reversible migrations
 │   ├── routes/api.php              /api/v1
 │   └── tests/                      Feature + Unit (run on MySQL)
 ├── frontend/                       Next.js admin dashboard
