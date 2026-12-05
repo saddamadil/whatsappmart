@@ -27,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-ip', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(300)->by($request->user()?->id ?: $request->ip()));
         // Meta sends status bursts during campaigns (up to 3 events per message); nginx caps floods earlier.
+        RateLimiter::for('campaign-launch', fn (Request $request) => Limit::perMinute(10)->by($request->user()?->id ?: $request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(60000)->by($request->ip()));
 
         // Route parameters that do not match their model class name.

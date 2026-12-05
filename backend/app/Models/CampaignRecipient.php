@@ -9,6 +9,11 @@ class CampaignRecipient extends Model
 {
     protected $guarded = ['id'];
 
+    protected function casts(): array
+    {
+        return ['values_json' => 'array', 'submitted_at' => 'datetime', 'replied_at' => 'datetime'];
+    }
+
     public function campaign(): BelongsTo
     {
         return $this->belongsTo(Campaign::class);

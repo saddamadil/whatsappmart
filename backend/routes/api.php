@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CampaignController;
 use App\Http\Controllers\Api\V1\ConsentController;
 use App\Http\Controllers\Api\V1\ContactBulkController;
 use App\Http\Controllers\Api\V1\ContactController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Api\V1\CustomFieldController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\GroupController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\SegmentController;
 use App\Http\Controllers\Api\V1\SuppressionController;
 use App\Http\Controllers\Api\V1\TagController;
 use App\Http\Controllers\Api\V1\TemplateController;
@@ -70,6 +72,26 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('settings/whatsapp/{account}/refresh', [WhatsAppSettingsController::class, 'refresh'])->whereNumber('account')->name('settings.whatsapp.refresh');
         Route::delete('settings/whatsapp/{account}', [WhatsAppSettingsController::class, 'destroy'])->whereNumber('account')->name('settings.whatsapp.destroy');
         Route::get('settings/usage', [WhatsAppSettingsController::class, 'usage'])->name('settings.usage');
+
+        // Segments (spec section 8)
+        Route::get('segments/fields', [SegmentController::class, 'fields'])->name('segments.fields');
+        Route::post('segments/preview', [SegmentController::class, 'preview'])->name('segments.preview');
+        Route::apiResource('segments', SegmentController::class)->whereNumber('segment');
+
+        // Campaigns (spec section 10). Static paths come before {campaign}.
+        Route::get('campaigns/options', [CampaignController::class, 'options'])->name('campaigns.options');
+        Route::apiResource('campaigns', CampaignController::class)->whereNumber('campaign');
+        Route::prefix('campaigns/{campaign}')->whereNumber('campaign')->name('campaigns.')->group(function () {
+            Route::post('audience-preview', [CampaignController::class, 'audiencePreview'])->name('audience-preview');
+            Route::post('preview', [CampaignController::class, 'preview'])->name('preview');
+            Route::post('launch', [CampaignController::class, 'launch'])->middleware('throttle:campaign-launch')->name('launch');
+            Route::post('pause', [CampaignController::class, 'pause'])->name('pause');
+            Route::post('resume', [CampaignController::class, 'resume'])->name('resume');
+            Route::post('cancel', [CampaignController::class, 'cancel'])->name('cancel');
+            Route::post('duplicate', [CampaignController::class, 'duplicate'])->name('duplicate');
+            Route::get('report', [CampaignController::class, 'report'])->name('report');
+            Route::get('recipients', [CampaignController::class, 'recipients'])->name('recipients');
+        });
 
         Route::get('templates', [TemplateController::class, 'index'])->name('templates.index');
         Route::post('templates/sync', [TemplateController::class, 'sync'])->name('templates.sync');

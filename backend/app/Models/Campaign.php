@@ -19,6 +19,8 @@ class Campaign extends Model
             'variable_mapping_json' => 'array',
             'media_json' => 'array',
             'validation_json' => 'array',
+            'validated_at' => 'datetime',
+            'is_mock' => 'boolean',
             'scheduled_at' => 'datetime',
             'audience_snapshot_at' => 'datetime',
             'started_at' => 'datetime',

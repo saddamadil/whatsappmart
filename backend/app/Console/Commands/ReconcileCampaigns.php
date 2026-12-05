@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Enums\CampaignStatus;
+use App\Jobs\CreateRecipientBatchJob;
+use App\Jobs\PrepareCampaignJob;
+use App\Jobs\SendWhatsAppMessageJob;
+use App\Models\Campaign;
+use App\Services\Campaigns\CampaignService;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Safety net, run every five minutes by the scheduler:
+ * - recipients stuck in "sending" (worker killed) are marked failed, never re-sent;
+ * - queued recipients idle for 30 minutes (jobs lost, e.g. Redis restarted) are queued again;
+ *   the claim in SendWhatsAppMessageJob makes any duplicate job harmless;
+ * - sending campaigns with nobody left are closed, and stalled ones get their batch job back.
+ */
+class ReconcileCampaigns extends Command
+{
+    protected $signature = 'campaigns:reconcile';
+
+    protected $description = 'Recover campaigns from interrupted workers or lost queue jobs';
+
+    public function handle(CampaignService $campaigns): int
+    {
+        $staleMinutes = max(1, (int) config('campaigns.stale_sending_minutes'));
+        $stale = DB::table('campaign_recipients')->where('status', 'sending')->where('updated_at', '<', now()->subMinutes($staleMinutes))->get(['id', 'campaign_id', 'batch_id']);
+        foreach ($stale as $r) {
+            $n = DB::table('campaign_recipients')->where('id', $r->id)->where('status', 'sending')->update([
+                'status' => 'failed', 'error_code' => 'interrupted', 'updated_at' => now(),
+                'error_message' => 'The worker stopped while sending. Not retried, because Meta may already have accepted it.',
+            ]);
+            if ($n) {
+                DB::table('campaigns')->where('id', $r->campaign_id)->increment('failed_count');
+            }
+        }
+
+        $requeued = 0;
+        foreach (Campaign::where('status', CampaignStatus::Sending)->get() as $c) {
+            DB::table('campaign_recipients')->where('campaign_id', $c->id)->where('status', 'queued')
+                ->where('updated_at', '<', now()->subMinutes(30))->orderBy('id')->select('id')
+                ->chunkById(2000, function ($rows) use (&$requeued) {
+                    foreach ($rows as $row) {
+                        DB::table('campaign_recipients')->where('id', $row->id)->update(['updated_at' => now()]);
+                        SendWhatsAppMessageJob::dispatch($row->id);
+                        $requeued++;
+                    }
+                });
+            if ($c->recipients()->where('status', 'pending')->whereNull('batch_id')->exists()) {
+                CreateRecipientBatchJob::dispatch($c->id);
+            }
+            $campaigns->finishIfDone($c->id);
+        }
+
+        // Queued campaigns whose snapshot never started (job lost before it ran).
+        Campaign::where('status', CampaignStatus::Queued)->whereNull('audience_snapshot_at')
+            ->where('updated_at', '<', now()->subMinutes(15))->pluck('id')
+            ->each(fn ($id) => PrepareCampaignJob::dispatch($id));
+
+        $this->info("Stale sends closed: {$stale->count()}. Recipients re-queued: {$requeued}.");
+
+        return self::SUCCESS;
+    }
+}

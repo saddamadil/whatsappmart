@@ -7,8 +7,8 @@ The work is built in the six phases from the specification, in order. Each phase
 | 1. Foundation | Repository, Docker, Laravel, Next.js, MySQL, Redis, admin auth, all migrations | **Done** (4 Dec 2026) |
 | 2. Contact CRM | Import (CSV/XLSX), phone normalization, duplicates, groups, tags, custom fields, consent, suppression, search, export | **Done** (4 Dec 2026) |
 | 3. WhatsApp integration | Meta configuration, Cloud API client, coexistence check, encrypted credentials, template sync, webhooks, connection test | **Done** (4 Dec 2026) |
-| 4. Campaign engine | Segment builder, 4-step wizard, personalization, validation, audience snapshot, manual launch, queues, rate limiting, pause/resume/cancel | Next |
-| 5. Reporting and inbox | Message history, delivery events, read receipts, failures, conversations, analytics, exports, live updates (Reverb) | Planned |
+| 4. Campaign engine | Segment builder, 4-step wizard, personalization, validation, audience snapshot, manual launch, queues, rate limiting, pause/resume/cancel | **Done** (5 Dec 2026) |
+| 5. Reporting and inbox | Message history, delivery events, read receipts, failures, conversations, analytics, exports, live updates (Reverb) | Next |
 | 6. Production | Security audit, load tests (100k contacts, webhook bursts), tuning, VPS deployment, SSL, monitoring, backup/restore drill, final report | Planned |
 
 ## Phase 1 task list
@@ -52,7 +52,7 @@ The work is built in the six phases from the specification, in order. Each phase
 7. Connection test: send a template to the administrator's own number.
 8. Tests: signature validation, duplicate webhooks, out-of-order statuses, opt-out keywords, template parameter validation. Every test uses mocked HTTP; no real messages are sent.
 
-## Phase 4 plan (next)
+## Phase 4 plan (done; results in PROGRESS.md)
 
 1. Segment builder: an AND/OR rule tree compiled to SQL over every filter in spec section 8, with preview and count. Suppressed, invalid and non-consenting contacts are always excluded.
 2. Four-step wizard:
@@ -68,3 +68,12 @@ The work is built in the six phases from the specification, in order. Each phase
 5. Sending limits: a Redis limiter for messages per second per account, and a rolling 24-hour unique-recipient counter checked against the live Meta limit. Retries use exponential backoff and jitter on `message-retry`, with a dead-letter list.
 6. Pause, resume and cancel. Cancel stops new sends; messages already sent still receive their statuses.
 7. Tests: launch idempotency, duplicate-send protection, limiter behaviour, pause/resume/cancel, and preparation of 100,000 recipients.
+
+## Phase 5 plan (next)
+
+1. Inbox: conversation list (unread, last message, 24-hour window state), thread view with delivery ticks, reply with text inside the window or a template outside it, assign status (open, done).
+2. Message history: `GET /messages` and `/messages/{id}` with filters (campaign, status, direction, date), event timeline from `message_events`.
+3. Reports: campaign comparison (delivered, read, reply and opt-out rates), failures by error code, trends by day, best send hour; `GenerateCampaignReportJob` on the analytics queue writes daily rollups so reports stay fast at 100,000+ messages.
+4. Exports: campaign recipients and results as CSV (password re-confirmation, like contact export).
+5. Live updates with Laravel Reverb for the inbox and campaign monitor, replacing polling where it matters.
+6. Tests: report queries on 100,000 messages, inbox window rules, reply sending with mocked HTTP.

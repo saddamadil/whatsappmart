@@ -1,5 +1,43 @@
 # Development progress
 
+## 5 Dec 2026: Phase 4 (Campaign engine) complete
+
+**Built**
+
+- **Segments** (spec section 8): AND/OR rule groups nested up to 3 levels, over country, state, city, industry, company, source, product interest, name, email, group, tags, contact status, consent, last interaction, date added and every custom field (text, number, date, yes/no, select). Saved as JSON, with a live count and sample while editing. A segment used by an unfinished campaign can't be deleted.
+- **Eligibility is fixed in one place** (`AudienceBuilder`) and no rule can switch it off: active number, opted in, not on the suppression list, and no +1 numbers for marketing templates while Meta's US pause is on. Every left-out contact gets a reason.
+- **Four-step wizard** (spec section 10):
+  1. Audience: saved segment, groups and extra filters, with a live count of who can receive it and why the rest are left out.
+  2. Template: approved templates only, with preview, header media link and the US marketing note.
+  3. Personalization: each variable mapped to a contact field (with a fallback) or fixed text; line breaks in contact data are cleaned so Meta doesn't reject them.
+  4. Review and launch: blocking problems, warnings, totals and every exclusion reason, account health, live 24-hour capacity, speed and time estimate, price estimate (only from rates you set, never guessed), three real sample messages, and an explicit confirmation.
+- **Launch safety:** an idempotency key plus a row lock, so a double click or retry launches once; launch is refused if the audience changed since review (the new number must be confirmed). Editing anything that affects the review sends the campaign back to draft. Every status change is audited.
+- **Sending pipeline** (spec section 11):
+  - `PrepareCampaignJob` (campaign-control) snapshots the audience with chunked `INSERT IGNORE ... SELECT`, rechecking consent and suppression, and freezes the rules used.
+  - `CreateRecipientBatchJob` feeds batches of 1,000 to the send queue only as the previous batch drains, so pause and cancel act quickly.
+  - `SendWhatsAppMessageJob` (whatsapp-send) claims each recipient with a conditional update (duplicate-send protection), rechecks consent and suppression right before sending, personalizes, and respects two Redis limits shared by all workers: messages per second, and Meta's rolling 24-hour unique-recipient limit (rebuilt from sent messages if Redis restarts).
+  - Temporary Meta errors retry on `message-retry` with exponential backoff and jitter; recipient errors fail only that recipient; token, template and account errors pause the whole campaign with the reason shown.
+  - A message whose outcome is unknown (worker killed, no response from Meta) is marked failed and never re-sent.
+  - `campaigns:reconcile` (every 5 minutes) closes interrupted sends, re-queues lost jobs and finishes campaigns.
+- **Pause, resume, cancel.** Cancel stops new sends; messages already accepted keep receiving delivery, read and reply updates.
+- **Screens:** Segments list and editor; Campaigns list with status tabs; the wizard; a live monitor with progress, counts and rates, a notice when the 24-hour limit is reached, left-out reasons, errors by code, a recipients table, and duplicate-to-send-again.
+
+**Verified**
+
+- `php artisan test`: 129 passed, 1,168 assertions (21 new campaign and segment tests, all with mocked HTTP). Covered: every rule type, consent/suppression bypass attempts, review blocking, launch confirmation and idempotency, personalization and fallbacks, consent rechecked at send time, a job delivered twice sending once, pause and resume, cancel with later status updates, retries with backoff, token expiry pausing, partial failure, the 24-hour limit holding recipients, reconcile, and a 20,000-contact snapshot (0.9 s).
+- **Through the browser, nginx, Laravel and Horizon (mock mode, 95,956-contact dev database):**
+  - Segment "Retail buyers" (industry is Retail): 32,049 matching, 19,167 can receive, 1,581 opted out, 11,301 without opt-in.
+  - Campaign wizard through to launch: snapshot of 32,049 contacts in about 3 seconds; 2,000 messages sent, then sending held at Meta's 24-hour limit (2,000 for this number) with the notice shown; pause and resume worked; no duplicate messages.
+  - Scale check on all 95,956 contacts: review 0.74 s, audience snapshot 4.85 s, cancel stopped 57,402 queued recipients.
+  - Mobile (390 px): no horizontal overflow on review or monitor.
+- **Fixed during testing:** a MySQL deadlock between batch creation and send workers (removed an unneeded lock; transactions retry on deadlock); recipient times shown in UTC as if local; enum/string comparison stopping the snapshot; JSON key order making an unchanged campaign look edited.
+
+**Not verified here**
+
+- Sending to real WhatsApp numbers. The local run used mock transport; local speed was about 35 messages per second with 2 local send workers (production runs up to 5).
+
+**Next:** Phase 5, reporting and inbox.
+
 ## 4 Dec 2026: Phase 3 (WhatsApp integration) complete
 
 **Built**

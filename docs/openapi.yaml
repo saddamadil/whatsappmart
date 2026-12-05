@@ -25,12 +25,30 @@ servers:
 security:
 - sessionCookie: []
 components:
+  parameters:
+    CampaignId:
+      in: path
+      name: campaign
+      required: true
+      schema:
+        type: integer
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: wme_session
   schemas:
+    RuleGroup:
+      type: object
+      description: 'Rules combined with AND ("all") or OR ("any"); a rule is {field, op, value}, or a nested group (up to 3 levels).'
+      properties:
+        match:
+          type: string
+          enum: [all, any]
+        rules:
+          type: array
+          items:
+            type: object
     Error:
       type: object
       required:
@@ -1036,6 +1054,266 @@ paths:
         required: true
         schema:
           type: integer
+      responses:
+        '200':
+          description: OK
+  /segments:
+    get:
+      summary: Saved segments with their last count and whether an unfinished campaign uses them.
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create a segment. definition is an AND/OR rule tree; eligibility (opt-in, suppression, invalid) is always applied on top.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, definition]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                definition:
+                  $ref: '#/components/schemas/RuleGroup'
+      responses:
+        '201':
+          description: Created
+        '422':
+          description: Rule problems listed in plain words under errors.definition
+  /segments/fields:
+    get:
+      summary: Fields, operators, groups, tags and value suggestions for the rule builder.
+      responses:
+        '200':
+          description: OK
+  /segments/preview:
+    post:
+      summary: Count and first 20 matching contacts for a rule tree, with the reason each ineligible one is left out.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              properties:
+                definition:
+                  $ref: '#/components/schemas/RuleGroup'
+                segment_id:
+                  type: integer
+      responses:
+        '200':
+          description: total, eligible, skipped by reason, sample
+  /segments/{segment}:
+    parameters:
+    - in: path
+      name: segment
+      required: true
+      schema:
+        type: integer
+    get:
+      summary: One segment.
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Update name, description or rules.
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete. Refused while an unfinished campaign uses it.
+      responses:
+        '200':
+          description: Deleted
+        '409':
+          description: In use
+  /campaigns:
+    get:
+      summary: Campaigns, paginated, with counts per tab (drafts, active, paused, completed, failed, cancelled).
+      parameters:
+      - in: query
+        name: tab
+        schema:
+          type: string
+          enum: [all, drafts, active, paused, completed, failed, cancelled]
+      - in: query
+        name: q
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create a draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Created
+  /campaigns/options:
+    get:
+      summary: Connected numbers, approved templates (with variable slots), segments, groups and personalization fields for the wizard.
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    get:
+      summary: Campaign detail, including audience, mapping, last review and progress.
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Save wizard steps. Changing audience, template, mapping or media on a reviewed campaign returns it to draft.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                audience:
+                  type: object
+                  properties:
+                    segment_id:
+                      type: integer
+                      nullable: true
+                    group_ids:
+                      type: array
+                      items:
+                        type: integer
+                    rules:
+                      $ref: '#/components/schemas/RuleGroup'
+                template_id:
+                  type: integer
+                variable_mapping:
+                  type: object
+                  description: '{"body": {"1": {"source": "field", "field": "first_name", "fallback": "there"}, "2": {"source": "static", "value": "SPRING15"}}, "buttons": {"0": {...}}}'
+                media:
+                  type: object
+                  properties:
+                    link:
+                      type: string
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Launched campaigns can't be changed (duplicate instead)
+    delete:
+      summary: Delete a campaign that was never launched.
+      responses:
+        '200':
+          description: Deleted
+        '409':
+          description: Launched campaigns are kept for reporting
+  /campaigns/{campaign}/audience-preview:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Step 1 live count and sample for an audience, without saving.
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/preview:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Run every check. Returns the review (blocking problems, warnings, counts, capacity, cost estimate, sample messages). Moves the campaign to READY_FOR_REVIEW when nothing blocks it.
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Not a draft
+  /campaigns/{campaign}/launch:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Launch after explicit confirmation. The same idempotency key returns the same result; a different key after launch is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotency_key, confirm, confirmed_count]
+              properties:
+                idempotency_key:
+                  type: string
+                  minLength: 16
+                confirm:
+                  type: boolean
+                confirmed_count:
+                  type: integer
+                  description: The eligible count the administrator saw. Must still match.
+      responses:
+        '202':
+          description: Queued; the audience snapshot runs in the background
+        '409':
+          description: Already launched, not reviewed, or the audience changed (response includes the new review)
+        '422':
+          description: Confirmation missing, or a check now blocks the launch
+  /campaigns/{campaign}/pause:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Pause a queued or sending campaign.
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/resume:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Resume a paused campaign (checks the number is connected and the template still approved).
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Stop new sends. Messages already accepted by Meta keep receiving statuses.
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/duplicate:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    post:
+      summary: Copy the setup into a new draft.
+      responses:
+        '201':
+          description: Created
+  /campaigns/{campaign}/report:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    get:
+      summary: Recipients by status, left-out reasons, top errors, delivery/read/reply/opt-out rates, sends per minute, live 24-hour capacity.
+      responses:
+        '200':
+          description: OK
+  /campaigns/{campaign}/recipients:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    get:
+      summary: Recipients, 25 per page, filterable by status and name or phone.
       responses:
         '200':
           description: OK

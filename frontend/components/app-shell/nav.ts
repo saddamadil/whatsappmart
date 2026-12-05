@@ -18,13 +18,13 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/contacts", label: "Contacts", icon: "bi-person-lines-fill" },
       { href: "/groups", label: "Groups", icon: "bi-collection" },
-      { href: "/segments", label: "Segments", icon: "bi-funnel", phase: 4 },
+      { href: "/segments", label: "Segments", icon: "bi-funnel" },
     ],
   },
   {
     label: "Messaging",
     items: [
-      { href: "/campaigns", label: "Campaigns", icon: "bi-send", phase: 4 },
+      { href: "/campaigns", label: "Campaigns", icon: "bi-send" },
       { href: "/templates", label: "Templates", icon: "bi-file-earmark-text" },
       { href: "/inbox", label: "Inbox", icon: "bi-chat-left-text", phase: 5 },
     ],

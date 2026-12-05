@@ -18,3 +18,6 @@ Schedule::call(fn () => WhatsAppAccount::where('connection_status', 'connected')
     ->name('whatsapp:sync-templates')->hourly()->withoutOverlapping();
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
+
+// Campaign safety net: closes interrupted sends, re-queues lost jobs, finishes completed campaigns.
+Schedule::command('campaigns:reconcile')->everyFiveMinutes()->withoutOverlapping();

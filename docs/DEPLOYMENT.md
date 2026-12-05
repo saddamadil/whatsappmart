@@ -104,6 +104,15 @@ Commit `backend/composer.lock` to your repository.
 5. Connect the number. On the WhatsApp connection page, enter the WABA ID, the phone number ID and the token. The server checks all three with Meta, subscribes the app and syncs your templates.
 6. Click **Send a test** and send an approved utility template to your own phone. The dialog shows Accepted → Sent → Delivered → Read as Meta's webhooks arrive. If it stops at Accepted, the webhook is not reaching the server: check step 4 and the nginx logs.
 
+## 5c. Before your first real campaign
+
+1. Send a test from the WhatsApp connection page and confirm it reaches Delivered and Read.
+2. Create a small segment (for example a group with your own numbers) and run a campaign to it end to end.
+3. Optionally set `WHATSAPP_PRICE_*` from Meta's rate card so the review step shows an estimate.
+4. Start with the default speed (20 messages per second) and raise it on the connection page only while quality stays green.
+
+The scheduler runs `campaigns:reconcile` every five minutes: it closes sends interrupted by a worker restart (never re-sending them) and re-queues jobs lost if Redis restarts.
+
 ## 6. Scheduled jobs on the host (crontab -e as deploy)
 
 ```cron
@@ -144,6 +153,7 @@ infrastructure/scripts/restore.sh /var/backups/wme/db-<stamp>.sql.gz /var/backup
 | Queue dashboard | `https://your-domain/horizon` (signed-in administrator only) |
 | Health check | `curl https://your-domain/api/v1/health` |
 | Reset the admin password | `docker compose exec backend php artisan admin:create --reset` |
+| Recover stuck campaigns now (also runs every 5 minutes) | `docker compose exec backend php artisan campaigns:reconcile` |
 | Run the test suite | `infrastructure/scripts/test.sh` (development stack, never sends real messages) |
 
 ## 10. Development on your own computer
